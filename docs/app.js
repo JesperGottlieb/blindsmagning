@@ -1,5 +1,6 @@
 import CONFIG from './config.js';
 import {CATS, esc, TYPES, SWEET, field, autoLevel, lvlPts} from './data.js';
+import {celebrate} from './fireworks.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/13.4.0/';
 const $ = id => document.getElementById(id);
@@ -12,7 +13,7 @@ let sess = load('bs-session');  // {code}
 let T = null;                   // smagningens dokument
 let players = [];               // [{id, slot, submitted}]
 let bids = [];                  // [{id, slot, wines, at}] (kun efter afsløring)
-let subs = [], bidSub = null;
+let subs = [], bidSub = null, bidsReady = false;
 let setup = null;               // værtens opsætning før oprettelse
 let draft = null;               // mit bud: {wines:[{...}]}
 const openOther = new Set();
@@ -159,14 +160,14 @@ async function create(){
 
 // ---------- Åbn smagning ----------
 function openTasting(code){
-  subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null; T = null; players = []; bids = [];
+  subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null; bidsReady = false; T = null; players = []; bids = [];
   draft = load(`bs-draft-${code}-${uid}`);
   subs.push(F.onSnapshot(F.doc(db, 'tastings', code), {includeMetadataChanges: true}, snap => {
     if (!snap.exists()){store('bs-session', null); sess = null; return home('Smagningen er afsluttet.')}
     T = snap.data();
     // Buddene kan først læses, når databasen har registreret afsløringen (ikke kun lokalt).
     if (T.phase !== 'bidding' && !bidSub && !snap.metadata.hasPendingWrites) watchBids(code);
-    if (T.phase === 'bidding' && bidSub){bidSub(); bidSub = null; bids = []}
+    if (T.phase === 'bidding' && bidSub){bidSub(); bidSub = null; bids = []; bidsReady = false}
     render();
   }, e => {store('bs-session', null); sess = null; home('Kunne ikke åbne smagningen.')}));
   subs.push(F.onSnapshot(F.collection(db, 'tastings', code, 'players'), q => {players = q.docs.map(d => ({id: d.id, ...d.data()})); render()}, fail));
@@ -175,7 +176,7 @@ function openTasting(code){
 
 function watchBids(code, tries = 0){
   bidSub = F.onSnapshot(F.collection(db, 'tastings', code, 'bids'),
-    q => {bids = q.docs.map(d => ({id: d.id, ...d.data()})); render()},
+    q => {bids = q.docs.map(d => ({id: d.id, ...d.data()})); bidsReady = true; render()},
     e => {bidSub = null; if (tries < 10 && T?.phase !== 'bidding') setTimeout(() => {if (!bidSub && sess?.code === code) watchBids(code, tries + 1)}, 800)});
 }
 
@@ -208,6 +209,20 @@ function render(){
   const b = $('badge'); b.hidden = false; b.innerHTML = `Smagningskode<b>${esc(sess.code)}</b>`;
   if (isHost() && !ui.pin){F.getDoc(tRef('private', 'host')).then(d => {ui.pin = d.data()?.pin || ''; store('bs-pin-' + sess.code, ui.pin); render()}).catch(() => {})}
   paint([...(T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal()), ['tools', vTools()]]);
+  // Fyrværkeri én gang, når slutstillingen vises (og igen, hvis værten går tilbage og frem).
+  if (T.phase !== 'final') ui.fw = null;
+  else if (bidsReady && ui.fw !== sess.code){ui.fw = sess.code; party()}
+}
+
+// Vinderne er alle med flest point i alt.
+function party(){
+  const r = ranking(), top = r[0]?.t || 0;
+  if (!top) return;
+  const win = r.filter(x => x.t === top).map(x => x.s), me = mine()?.slot, names = s => s.map(nm).join(' og ');
+  if (win.includes(me)){
+    const others = win.filter(s => s !== me);
+    celebrate('Din gane er for vild!', others.length ? `Du deler sejren med ${names(others)} · ${top} point` : `Du vandt med ${top} point`);
+  } else celebrate(`${names(win)} – din gane er for vild!`, `${win.length > 1 ? 'Delt sejr' : 'Vinder'} med ${top} point`);
 }
 
 function slotDone(i){return players.some(p => p.slot === i && p.submitted)}
@@ -336,7 +351,7 @@ function vFinal(){
   <p class="lead">Slutstilling efter ${W()} vine · maks. ${max} point. Ved pointlighed afgør point på vin 1, derefter vin 2 osv.</p>
   <div class="bars">${r.map(x => `<div class="bar ${x.rk === 1 ? 'first' : ''}"><span class="rk">${x.rk}</span><span>${esc(nm(x.s))}</span><span class="tr"><i style="width:${x.t / top * 100}%"></i></span><b>${x.t}</b></div>`).join('')}</div>
   ${vBoard()}
-  <div class="row">${host ? `<button data-a="back">← Tilbage til vin ${W()}</button>` : ''}</div>`]];
+  <div class="row">${host ? `<button data-a="back">← Tilbage til vin ${W()}</button>` : ''}<span class="spacer"></span><button data-a="fw">Fyr det af igen 🎆</button></div>`]];
 }
 
 function qrSvg(text){
@@ -388,6 +403,7 @@ async function act(a, b){
     if (a === 'delNo'){ui.delConfirm = false; return render()}
     if (a === 'delete'){b.disabled = true; return deleteTasting(sess.code)}
     if (a === 'claimDel') return claim(true);
+    if (a === 'fw') return party();
   }catch(e){fail(e)}
 }
 
