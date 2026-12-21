@@ -303,7 +303,7 @@ function total(slot){let t = 0; for (let w = 0; w < W(); w++) if (shown(w)) t +=
 function ranking(){
   const r = Array.from({length: N()}, (_, s) => ({s, t: total(s), v: Array.from({length: W()}, (_, w) => shown(w) ? score(s, w) : 0)}));
   const cmp = (a, b) => b.t - a.t || a.v.reduce((d, x, i) => d || b.v[i] - x, 0);
-  r.sort(cmp); r.forEach((x, i) => x.rk = i && !cmp(x, r[i - 1]) ? r[i - 1].rk : i + 1);
+  r.sort(cmp); r.forEach((x, i) => x.rk = i && x.t === r[i - 1].t ? r[i - 1].rk : i + 1); // lige point = delt placering
   return r;
 }
 
@@ -344,11 +344,11 @@ function vTools(){
 }
 
 function vFinal(){
-  const r = ranking(), top = Math.max(1, r[0]?.t || 0), wins = r.filter(x => x.rk === 1).map(x => nm(x.s));
+  const r = ranking(), top = Math.max(1, r[0]?.t || 0), wins = r.filter(x => x.t === r[0]?.t).map(x => nm(x.s));
   const max = Array.from({length: W()}, (_, w) => maxW(w)).reduce((a, b) => a + b, 0);
   const host = isHost();
   return [['final', `<h2>${esc(wins.join(' og '))} ${wins.length > 1 ? 'deler sejren' : 'vinder'}</h2>
-  <p class="lead">Slutstilling efter ${W()} vine · maks. ${max} point. Ved pointlighed afgør point på vin 1, derefter vin 2 osv.</p>
+  <p class="lead">Slutstilling efter ${W()} vine · maks. ${max} point. Ved pointlighed er sejren delt.</p>
   <div class="bars">${r.map(x => `<div class="bar ${x.rk === 1 ? 'first' : ''}"><span class="rk">${x.rk}</span><span>${esc(nm(x.s))}</span><span class="tr"><i style="width:${x.t / top * 100}%"></i></span><b>${x.t}</b></div>`).join('')}</div>
   ${vBoard()}
   <div class="row">${host ? `<button data-a="back">← Tilbage til vin ${W()}</button>` : ''}<span class="spacer"></span><button data-a="fw">Fyr det af igen 🎆</button></div>`]];
