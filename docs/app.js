@@ -192,11 +192,14 @@ function paint(blocks){
   }
   for (const [k, html] of blocks){
     if (drawn.get(k) === html) continue;
-    app.querySelector(`[data-k="${k}"]`).innerHTML = html;
+    const el = app.querySelector(`[data-k="${k}"]`);
+    // Blokken med det felt, man er i gang med, tegnes ikke om: den er allerede opdateret af ens egne valg.
+    if (a && /^(INPUT|SELECT)$/.test(a.tagName) && el.contains(a) && /^f-\d+-(me|k)-/.test(a.id)){drawn.set(k, html); continue}
+    el.innerHTML = html;
     drawn.set(k, html);
   }
   // Blev feltet med fokus tegnet om, får det fokus, tekst og markør tilbage.
-  if (id && !a.isConnected){const e = $(id); if (e){if (typing != null) e.value = typing; e.focus({preventScroll: true}); try{if (s0 != null) e.setSelectionRange(s0, s1)}catch(x){}}}
+  if (id && !a.isConnected && a.tagName === 'INPUT'){const e = $(id); if (e){if (typing != null) e.value = typing; e.focus({preventScroll: true}); try{if (s0 != null) e.setSelectionRange(s0, s1)}catch(x){}}}
 }
 
 function render(){
@@ -422,6 +425,12 @@ app.addEventListener('input', e => {
   const f = fieldIds(t); if (!f) return;
   setField(f.p, f.w, f.k, t.value).catch(fail);
 });
+// Et valg i en drop-down aflæses bare. Drop-downen selv tegnes ikke om (så den ikke springer op igen);
+// kun felter, der afhænger af valget, opdateres: region og type, når landet skifter, og "Andet"-tekstfeltet.
+function redrawField(p, w, k, o){
+  const el = $(`f-${w}-${p}-${k}`)?.closest('label');
+  if (el) el.outerHTML = field(CATS.find(c => c.k === k), o, p, w, oo(w));
+}
 app.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'setupMe'){setup.me = +t.value; return setupView()}
@@ -429,12 +438,19 @@ app.addEventListener('change', e => {
   if (t.tagName !== 'SELECT') return;
   const f = fieldIds(t); if (!f) return;
   const key = `${f.w}:${f.p}-${f.k}`;
-  let v = t.value;
-  if (v === '__o'){openOther.add(key); v = ''} else openOther.delete(key);
-  setField(f.p, f.w, f.k, v).then(() => {
-    if (f.p === 'me') render();
-    if (t.value === '__o') setTimeout(() => $(`f-${f.w}-${f.p}-${f.k}-o`)?.focus(), 50);
-  }).catch(fail);
+  const other = t.value === '__o', wasOther = !!$(`f-${f.w}-${f.p}-${f.k}-o`);
+  const v = other ? '' : t.value;
+  if (other) openOther.add(key); else openOther.delete(key);
+  const o = {...target(f.p, f.w)};
+  if (f.k === 'land' && o.land !== v){o.region = ''; if (o.type && !(TYPES[v] || SWEET).includes(o.type)) o.type = ''}
+  o[f.k] = v;
+  if (f.k === 'land'){redrawField(f.p, f.w, 'region', o); redrawField(f.p, f.w, 'type', o)}
+  if (other !== wasOther){
+    redrawField(f.p, f.w, f.k, o);
+    if (other) $(`f-${f.w}-${f.p}-${f.k}-o`)?.focus();
+  }
+  t.blur?.();
+  setField(f.p, f.w, f.k, v).catch(fail);
 });
 
 init().catch(e => {app.innerHTML = `<section class="card"><h2>Siden kunne ikke starte</h2><p class="lead">${esc(e.message)}</p></section>`});
