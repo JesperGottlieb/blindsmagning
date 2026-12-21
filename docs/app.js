@@ -180,11 +180,23 @@ function watchBids(code, tries = 0){
 }
 
 // ---------- Visning ----------
-function paint(html){
-  // Feltet man skriver i beholder sin tekst og markør, selv om databasen er et tastetryk bagud.
+// Siden tegnes i blokke. En blok tegnes kun om, når dens indhold faktisk har ændret sig,
+// så en åben drop-down eller et felt, man skriver i, ikke bliver nulstillet af opdateringer fra andre.
+const drawn = new Map();
+function paint(blocks){
   const a = document.activeElement, id = a?.id, typing = a?.tagName === 'INPUT' ? a.value : null, s0 = a?.selectionStart, s1 = a?.selectionEnd;
-  app.innerHTML = html;
-  if (id){const e = $(id); if (e){if (typing != null) e.value = typing; e.focus({preventScroll: true}); try{if (s0 != null) e.setSelectionRange(s0, s1)}catch(x){}}}
+  const keys = blocks.map(b => b[0]);
+  if (keys.join('|') !== [...app.children].map(e => e.dataset.k).join('|')){
+    app.innerHTML = keys.map(k => `<div data-k="${k}"></div>`).join('');
+    drawn.clear();
+  }
+  for (const [k, html] of blocks){
+    if (drawn.get(k) === html) continue;
+    app.querySelector(`[data-k="${k}"]`).innerHTML = html;
+    drawn.set(k, html);
+  }
+  // Blev feltet med fokus tegnet om, får det fokus, tekst og markør tilbage.
+  if (id && !a.isConnected){const e = $(id); if (e){if (typing != null) e.value = typing; e.focus({preventScroll: true}); try{if (s0 != null) e.setSelectionRange(s0, s1)}catch(x){}}}
 }
 
 function render(){
@@ -192,7 +204,7 @@ function render(){
   if (!T || !sess) return;
   const b = $('badge'); b.hidden = false; b.innerHTML = `Smagningskode<b>${esc(sess.code)}</b>`;
   if (isHost() && !ui.pin){F.getDoc(tRef('private', 'host')).then(d => {ui.pin = d.data()?.pin || ''; store('bs-pin-' + sess.code, ui.pin); render()}).catch(() => {})}
-  paint((T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal()) + vTools());
+  paint([...(T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal()), ['tools', vTools()]]);
 }
 
 function slotDone(i){return players.some(p => p.slot === i && p.submitted)}
@@ -216,10 +228,10 @@ function vBidding(){
       : `<button class="primary" data-a="reveal">Alle har afleveret: afslør vinene →</button>`}</div></section>`;
   }
   let mineBox;
-  if (!me) mineBox = host && !ui.pick ? `<section class="card"><p class="lead">Du spiller ikke selv med. <button data-a="pickMe">Spil alligevel med</button></p></section>` : vPick();
-  else if (me.submitted) mineBox = `<section class="card"><h2>✓ Dine bud er afleveret</h2><p class="lead">${esc(nm(me.slot))} · Du kan rette dem, indtil værten afslører vinene.</p><div class="row"><button data-a="edit">Ret mine bud</button><button data-a="unpick">Ikke dig? Skift navn</button></div></section>`;
+  if (!me) mineBox = [['mine', host && !ui.pick ? `<section class="card"><p class="lead">Du spiller ikke selv med. <button data-a="pickMe">Spil alligevel med</button></p></section>` : vPick()]];
+  else if (me.submitted) mineBox = [['mine', `<section class="card"><h2>✓ Dine bud er afleveret</h2><p class="lead">${esc(nm(me.slot))} · Du kan rette dem, indtil værten afslører vinene.</p><div class="row"><button data-a="edit">Ret mine bud</button><button data-a="unpick">Ikke dig? Skift navn</button></div></section>`]];
   else mineBox = vForm(me.slot);
-  return `<div class="stack2">${hostBox}${mineBox}${status}</div>`;
+  return [['host', hostBox], ...mineBox, ['status', status]];
 }
 
 function vPick(){
@@ -238,13 +250,13 @@ function saveDraft(){store(`bs-draft-${sess.code}-${uid}`, draft)}
 
 function vForm(slot){
   ensureDraft();
-  const wines = Array.from({length: W()}, (_, w) => `<section class="card wine"><h3>Vin ${w + 1}</h3>
-    <div class="fields">${CATS.map(c => field(c, draft.wines[w], 'me', w, oo(w))).join('')}</div></section>`).join('');
-  return `<section><h2>Dine bud, ${esc(nm(slot))}</h2>
-  <p class="lead">Udfyld et bud for hver vin, mens I smager. Dine valg gemmes på telefonen. Tryk “Aflevér alle bud”, når du er færdig.</p>
-  ${wines}
-  <p class="msg" id="formMsg"></p>
-  <div class="row"><button data-a="unpick">Ikke dig? Skift navn</button><span class="spacer"></span><button class="primary" data-a="submit">Aflevér alle bud →</button></div></section>`;
+  const wines = Array.from({length: W()}, (_, w) => [`wine-${w}`, `<section class="card wine"><h3>Vin ${w + 1}</h3>
+    <div class="fields">${CATS.map(c => field(c, draft.wines[w], 'me', w, oo(w))).join('')}</div></section>`]);
+  return [['mine-top', `<h2>Dine bud, ${esc(nm(slot))}</h2>
+  <p class="lead">Udfyld et bud for hver vin, mens I smager. Dine valg gemmes på telefonen. Tryk “Aflevér alle bud”, når du er færdig.</p>`],
+  ...wines,
+  ['mine-foot', `<p class="msg" id="formMsg"></p>
+  <div class="row"><button data-a="unpick">Ikke dig? Skift navn</button><span class="spacer"></span><button class="primary" data-a="submit">Aflevér alle bud →</button></div>`]];
 }
 
 // ---------- Point ----------
@@ -301,7 +313,7 @@ function vReveal(){
     return `<div class="pcard ${s === me ? 'me' : ''}"><div class="who"><h3>${esc(nm(s))}</h3><span class="tot">${score(s, w)}<small> / ${maxW(w)}</small></span></div>${bidOf(s) ? rows : '<p class="lead">Intet bud afleveret.</p>'}</div>`;
   }).join('');
   const nav = host ? `<div class="row">${w > 0 ? `<button data-a="prev">← Vin ${w}</button>` : ''}<span class="spacer"></span><button class="primary" data-a="next">${last ? 'Vis slutstillingen →' : `Afslør vin ${w + 2} →`}</button></div>` : '';
-  return `<h2>Vin ${w + 1} af ${W()}</h2>${facit}<div class="grid score">${cards}</div>${nav}${vBoard()}`;
+  return [['title', `<h2>Vin ${w + 1} af ${W()}</h2>`], ['facit', facit], ['cards', `<div class="grid score">${cards}</div>`], ['nav', nav], ['board', vBoard()]];
 }
 
 // Nederst i alle faser: forlad smagningen, og for værten: slet smagningen.
@@ -317,11 +329,11 @@ function vFinal(){
   const r = ranking(), top = Math.max(1, r[0]?.t || 0), wins = r.filter(x => x.rk === 1).map(x => nm(x.s));
   const max = Array.from({length: W()}, (_, w) => maxW(w)).reduce((a, b) => a + b, 0);
   const host = isHost();
-  return `<h2>${esc(wins.join(' og '))} ${wins.length > 1 ? 'deler sejren' : 'vinder'}</h2>
+  return [['final', `<h2>${esc(wins.join(' og '))} ${wins.length > 1 ? 'deler sejren' : 'vinder'}</h2>
   <p class="lead">Slutstilling efter ${W()} vine · maks. ${max} point. Ved pointlighed afgør point på vin 1, derefter vin 2 osv.</p>
   <div class="bars">${r.map(x => `<div class="bar ${x.rk === 1 ? 'first' : ''}"><span class="rk">${x.rk}</span><span>${esc(nm(x.s))}</span><span class="tr"><i style="width:${x.t / top * 100}%"></i></span><b>${x.t}</b></div>`).join('')}</div>
   ${vBoard()}
-  <div class="row">${host ? `<button data-a="back">← Tilbage til vin ${W()}</button>` : ''}</div>`;
+  <div class="row">${host ? `<button data-a="back">← Tilbage til vin ${W()}</button>` : ''}</div>`]];
 }
 
 function qrSvg(text){
