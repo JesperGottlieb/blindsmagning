@@ -72,10 +72,10 @@ function home(msg = ''){
     <p class="lead">Opret en smagning, og del koden med deltagerne. Du kan selv spille med.</p>
     <button class="primary" data-a="newHost">Opret ny smagning</button>
     <details style="margin-top:16px"><summary>Fortsæt som vært på en anden telefon</summary>
-      <p class="note">Skriv smagningskoden og den værtskode, du fik, da du oprettede smagningen.</p>
+      <p class="note">Skriv smagningskoden og den værtskode, du fik, da du oprettede smagningen. Du kan fortsætte som vært eller slette smagningen.</p>
       <div class="fields"><label>Smagningskode<input id="claimCode" class="bigcode" autocomplete="off" autocapitalize="characters"></label>
       <label>Værtskode<input id="claimPin" inputmode="numeric" autocomplete="off"></label></div>
-      <div class="row"><button data-a="claim">Bliv vært</button></div>
+      <div class="row"><button data-a="claim">Bliv vært</button><button class="danger" data-a="claimDel">Slet smagningen</button></div>
       <p class="msg" id="claimMsg"></p>
     </details></section></div>`;
 }
@@ -90,16 +90,38 @@ async function join(code){
   }catch(e){home('Kunne ikke finde smagningen. Tjek koden og din forbindelse.')}
 }
 
-async function claim(){
+async function claim(andDelete = false){
   const code = clean($('claimCode').value), pin = $('claimPin').value.trim();
   const m = $('claimMsg');
+  m.textContent = 'Tjekker …';
   try{
     const snap = await F.getDoc(F.doc(db, 'tastings', code));
     if (!snap.exists()){m.textContent = 'Der findes ingen smagning med den kode.'; return}
     await F.setDoc(F.doc(db, 'tastings', code, 'claims', uid), {pin});
     await F.updateDoc(F.doc(db, 'tastings', code), {hostUid: uid});
-    sess = {code}; store('bs-session', sess); openTasting(code);
+    sess = {code}; store('bs-session', sess);
+    if (andDelete) return deleteTasting(code);
+    openTasting(code);
   }catch(e){m.textContent = 'Værtskoden passer ikke til smagningen.'}
+}
+
+// Sletter smagningen med alt indhold. Buddene slettes ud fra listen over deltagere,
+// for værten må ikke kunne læse buddene, før vinene er afsløret.
+async function deleteTasting(code){
+  const ref = (...p) => F.doc(db, 'tastings', code, ...p);
+  const ps = await F.getDocs(F.collection(db, 'tastings', code, 'players')).catch(() => null);
+  for (const d of ps?.docs || []){
+    await F.deleteDoc(ref('bids', d.id)).catch(() => {});
+    await F.deleteDoc(d.ref).catch(() => {});
+  }
+  await F.deleteDoc(ref('bids', uid)).catch(() => {});
+  await F.deleteDoc(ref('claims', uid)).catch(() => {});
+  await F.deleteDoc(ref('private', 'host')).catch(() => {});
+  subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null;
+  await F.deleteDoc(ref());
+  store('bs-session', null); store(`bs-draft-${code}-${uid}`, null); store('bs-pin-' + code, null);
+  sess = null; ui.delConfirm = false;
+  home('Smagningen er slettet.');
 }
 
 // ---------- Opret smagning ----------
@@ -170,7 +192,7 @@ function render(){
   if (!T || !sess) return;
   const b = $('badge'); b.hidden = false; b.innerHTML = `Smagningskode<b>${esc(sess.code)}</b>`;
   if (isHost() && !ui.pin){F.getDoc(tRef('private', 'host')).then(d => {ui.pin = d.data()?.pin || ''; store('bs-pin-' + sess.code, ui.pin); render()}).catch(() => {})}
-  paint(T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal());
+  paint((T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal()) + vTools());
 }
 
 function slotDone(i){return players.some(p => p.slot === i && p.submitted)}
@@ -282,6 +304,15 @@ function vReveal(){
   return `<h2>Vin ${w + 1} af ${W()}</h2>${facit}<div class="grid score">${cards}</div>${nav}${vBoard()}`;
 }
 
+// Nederst i alle faser: forlad smagningen, og for værten: slet smagningen.
+function vTools(){
+  const del = !isHost() ? '' : ui.delConfirm
+    ? `<span>Slet smagningen og alle bud for alle deltagere?</span><button class="primary" data-a="delete">Ja, slet</button><button data-a="delNo">Fortryd</button>`
+    : `<button class="danger" data-a="delAsk">Slet smagning</button>`;
+  return `<section class="tools">${isHost() ? '<h3>Vært</h3>' : ''}<div class="row"><button data-a="leave">Forlad smagningen</button><span class="spacer"></span>${del}</div>
+  ${isHost() ? '<p class="note">“Forlad smagningen” lukker den kun på denne telefon. Du kan vende tilbage med smagningskoden og værtskoden.</p>' : ''}</section>`;
+}
+
 function vFinal(){
   const r = ranking(), top = Math.max(1, r[0]?.t || 0), wins = r.filter(x => x.rk === 1).map(x => nm(x.s));
   const max = Array.from({length: W()}, (_, w) => maxW(w)).reduce((a, b) => a + b, 0);
@@ -290,8 +321,7 @@ function vFinal(){
   <p class="lead">Slutstilling efter ${W()} vine · maks. ${max} point. Ved pointlighed afgør point på vin 1, derefter vin 2 osv.</p>
   <div class="bars">${r.map(x => `<div class="bar ${x.rk === 1 ? 'first' : ''}"><span class="rk">${x.rk}</span><span>${esc(nm(x.s))}</span><span class="tr"><i style="width:${x.t / top * 100}%"></i></span><b>${x.t}</b></div>`).join('')}</div>
   ${vBoard()}
-  <div class="row">${host ? `<button data-a="back">← Tilbage til vin ${W()}</button>` : ''}<span class="spacer"></span><button data-a="leave">Forlad smagningen</button>
-  ${host ? (ui.delConfirm ? `<span>Slet smagningen og alle bud?</span><button class="primary" data-a="delete">Ja, slet</button><button data-a="delNo">Fortryd</button>` : `<button class="danger" data-a="delAsk">Slet smagning</button>`) : ''}</div>`;
+  <div class="row">${host ? `<button data-a="back">← Tilbage til vin ${W()}</button>` : ''}</div>`;
 }
 
 function qrSvg(text){
@@ -338,20 +368,11 @@ async function act(a, b){
     if (a === 'next'){openOther.clear(); await F.updateDoc(tRef(), T.cur < W() - 1 ? {cur: T.cur + 1} : {phase: 'final'}); return scrollTo(0, 0)}
     if (a === 'prev'){openOther.clear(); return F.updateDoc(tRef(), {cur: T.cur - 1})}
     if (a === 'back') return F.updateDoc(tRef(), {phase: 'reveal', cur: W() - 1});
-    if (a === 'leave'){store('bs-session', null); sess = null; return home()}
+    if (a === 'leave'){store('bs-session', null); sess = null; ui.delConfirm = false; return home()}
     if (a === 'delAsk'){ui.delConfirm = true; return render()}
     if (a === 'delNo'){ui.delConfirm = false; return render()}
-    if (a === 'delete'){
-      const code = sess.code;
-      for (const sub of ['bids', 'players', 'claims']){
-        const q = await F.getDocs(F.collection(db, 'tastings', code, sub)).catch(() => null);
-        for (const d of q?.docs || []) await F.deleteDoc(d.ref).catch(() => {});
-      }
-      await F.deleteDoc(tRef('private', 'host')).catch(() => {});
-      await F.deleteDoc(tRef());
-      store('bs-session', null); store(`bs-draft-${code}-${uid}`, null); sess = null;
-      return home('Smagningen er slettet.');
-    }
+    if (a === 'delete'){b.disabled = true; return deleteTasting(sess.code)}
+    if (a === 'claimDel') return claim(true);
   }catch(e){fail(e)}
 }
 

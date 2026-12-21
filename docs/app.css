@@ -28,3 +28,4 @@ input.bigcode{font-size:24px}
 .chip.unset{border-style:dashed;border-color:var(--wine2);color:var(--wine2)}
 .legend{font-size:13px;color:var(--mute);margin:10px 0 0}
 @media(min-width:601px){.srow{grid-template-columns:minmax(0,10em) minmax(0,1fr) auto}}.srow .cat{overflow-wrap:anywhere}
+.tools{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}.tools h3{font-size:22px}
