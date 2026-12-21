@@ -1,0 +1,407 @@
+import CONFIG from './config.js';
+import {CATS, esc, TYPES, SWEET, field, autoLevel, lvlPts} from './data.js';
+
+const SDK = 'https://www.gstatic.com/firebasejs/13.4.0/';
+const $ = id => document.getElementById(id);
+const app = $('app');
+const CODE_AL = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const params = new URLSearchParams(location.search);
+
+let F, db, uid;                 // Firestore-modul, database og min bruger-id
+let sess = load('bs-session');  // {code}
+let T = null;                   // smagningens dokument
+let players = [];               // [{id, slot, submitted}]
+let bids = [];                  // [{id, slot, wines, at}] (kun efter afsløring)
+let subs = [], bidSub = null;
+let setup = null;               // værtens opsætning før oprettelse
+let draft = null;               // mit bud: {wines:[{...}]}
+const openOther = new Set();
+const oo = w => ({has: k => openOther.has(w + ':' + k)});
+const ui = {msg: '', revealConfirm: false, delConfirm: false, showPin: false, pin: ''};
+
+function load(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
+function store(k, v){try{v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v))}catch(e){}}
+const clean = s => String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+const nm = i => (T?.names?.[i] || '').trim() || `Deltager ${i + 1}`;
+const tRef = (...p) => F.doc(db, 'tastings', sess.code, ...p);
+const isHost = () => T && T.hostUid === uid;
+const mine = () => players.find(p => p.id === uid);
+const N = () => T.names.length;
+const W = () => T.wines;
+
+// ---------- Opstart ----------
+async function init(){
+  renderRules();
+  if (!CONFIG || !CONFIG.apiKey){
+    app.innerHTML = `<section class="card"><h2>Firebase er ikke sat op endnu</h2><p class="lead">Udfyld <code>docs/config.js</code> med projektets web-konfiguration fra Firebase-konsollen.</p></section>`;
+    return;
+  }
+  const [A0, A, FS] = await Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore.js')]);
+  const fa = A0.initializeApp(CONFIG);
+  const auth = A.getAuth(fa);
+  F = FS; db = F.getFirestore(fa);
+  if (params.has('emu')){
+    A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', {disableWarnings: true});
+    F.connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  }
+  await auth.authStateReady();
+  if (!auth.currentUser) await A.signInAnonymously(auth);
+  uid = auth.currentUser.uid;
+  const qk = clean(params.get('kode'));
+  if (qk && qk !== sess?.code) return join(qk);
+  if (sess?.code) return openTasting(sess.code);
+  home();
+}
+
+function fail(e){
+  console.error(e);
+  ui.msg = e?.code === 'permission-denied' ? 'Det har du ikke adgang til.' : (e?.message || 'Noget gik galt. Prøv igen.');
+  render();
+}
+
+// ---------- Forside ----------
+function home(msg = ''){
+  T = null; subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null;
+  $('badge').hidden = true;
+  app.innerHTML = `<div class="home">
+  <section class="card"><h2>Deltag i en smagning</h2>
+    <p class="lead">Skriv smagningskoden fra værten.</p>
+    <div class="inline"><input id="joinCode" class="bigcode" placeholder="Kode" autocomplete="off" autocapitalize="characters" maxlength="8"><button class="primary" data-a="join">Deltag →</button></div>
+    <p class="msg" id="homeMsg">${esc(msg)}</p></section>
+  <section class="card"><h2>Er du vært?</h2>
+    <p class="lead">Opret en smagning, og del koden med deltagerne. Du kan selv spille med.</p>
+    <button class="primary" data-a="newHost">Opret ny smagning</button>
+    <details style="margin-top:16px"><summary>Fortsæt som vært på en anden telefon</summary>
+      <p class="note">Skriv smagningskoden og den værtskode, du fik, da du oprettede smagningen.</p>
+      <div class="fields"><label>Smagningskode<input id="claimCode" class="bigcode" autocomplete="off" autocapitalize="characters"></label>
+      <label>Værtskode<input id="claimPin" inputmode="numeric" autocomplete="off"></label></div>
+      <div class="row"><button data-a="claim">Bliv vært</button></div>
+      <p class="msg" id="claimMsg"></p>
+    </details></section></div>`;
+}
+
+async function join(code){
+  try{
+    const snap = await F.getDoc(F.doc(db, 'tastings', code));
+    if (!snap.exists()) return home(`Der findes ingen smagning med koden ${code}.`);
+    sess = {code}; store('bs-session', sess);
+    history.replaceState(null, '', location.pathname + (params.has('emu') ? '?emu' : ''));
+    openTasting(code);
+  }catch(e){home('Kunne ikke finde smagningen. Tjek koden og din forbindelse.')}
+}
+
+async function claim(){
+  const code = clean($('claimCode').value), pin = $('claimPin').value.trim();
+  const m = $('claimMsg');
+  try{
+    const snap = await F.getDoc(F.doc(db, 'tastings', code));
+    if (!snap.exists()){m.textContent = 'Der findes ingen smagning med den kode.'; return}
+    await F.setDoc(F.doc(db, 'tastings', code, 'claims', uid), {pin});
+    await F.updateDoc(F.doc(db, 'tastings', code), {hostUid: uid});
+    sess = {code}; store('bs-session', sess); openTasting(code);
+  }catch(e){m.textContent = 'Værtskoden passer ikke til smagningen.'}
+}
+
+// ---------- Opret smagning ----------
+function setupView(){
+  const s = setup;
+  const names = Array.from({length: s.n}, (_, i) => `<label>Deltager ${i + 1}${i === s.me ? ' (dig)' : ''}<input id="sn-${i}" data-sn="${i}" value="${esc(s.names[i] || '')}" placeholder="Navn" autocomplete="off"></label>`).join('');
+  app.innerHTML = `<section class="card"><h2>Ny smagning</h2>
+  <p class="lead">Vælg antal deltagere (dig selv medregnet) og skriv navnene.</p>
+  <div class="stepper"><button data-a="dec" aria-label="Færre deltagere">−</button><output>${s.n}</output><button data-a="inc" aria-label="Flere deltagere">+</button></div>
+  <div class="grid">${names}</div>
+  <div class="row"><label style="width:auto">Hvem er dig?<select id="setupMe">${Array.from({length: s.n}, (_, i) => `<option value="${i}" ${i === s.me ? 'selected' : ''}>${esc(s.names[i] || `Deltager ${i + 1}`)}</option>`).join('')}<option value="-1" ${s.me === -1 ? 'selected' : ''}>Jeg spiller ikke med</option></select></label>
+  <label style="width:auto">Antal vine<select id="setupWines">${[1, 2, 3, 4, 5, 6, 8, 10, 12].map(v => `<option ${v === s.wines ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+  <p class="msg" id="setupMsg"></p>
+  <div class="row"><button data-a="home">← Tilbage</button><span class="spacer"></span><button class="primary" data-a="create">Opret smagning →</button></div></section>`;
+}
+
+async function create(){
+  const s = setup;
+  const names = Array.from({length: s.n}, (_, i) => (s.names[i] || '').trim() || `Deltager ${i + 1}`);
+  const pin = String(Math.floor(1000 + Math.random() * 9000));
+  for (let tries = 0; tries < 5; tries++){
+    const code = Array.from({length: 6}, () => CODE_AL[Math.floor(Math.random() * CODE_AL.length)]).join('');
+    try{
+      await F.setDoc(F.doc(db, 'tastings', code), {hostUid: uid, names, wines: s.wines, phase: 'bidding', cur: 0, key: {}, hit: {}, createdAt: F.serverTimestamp()});
+    }catch(e){continue}
+    sess = {code}; store('bs-session', sess);
+    await F.setDoc(tRef('private', 'host'), {pin});
+    store('bs-pin-' + code, pin);
+    if (s.me >= 0) await F.setDoc(tRef('players', uid), {slot: s.me, submitted: false});
+    setup = null;
+    return openTasting(code);
+  }
+  $('setupMsg').textContent = 'Smagningen kunne ikke oprettes. Tjek forbindelsen og prøv igen.';
+}
+
+// ---------- Åbn smagning ----------
+function openTasting(code){
+  subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null; T = null; players = []; bids = [];
+  draft = load(`bs-draft-${code}-${uid}`);
+  subs.push(F.onSnapshot(F.doc(db, 'tastings', code), {includeMetadataChanges: true}, snap => {
+    if (!snap.exists()){store('bs-session', null); sess = null; return home('Smagningen er afsluttet.')}
+    T = snap.data();
+    // Buddene kan først læses, når databasen har registreret afsløringen (ikke kun lokalt).
+    if (T.phase !== 'bidding' && !bidSub && !snap.metadata.hasPendingWrites) watchBids(code);
+    if (T.phase === 'bidding' && bidSub){bidSub(); bidSub = null; bids = []}
+    render();
+  }, e => {store('bs-session', null); sess = null; home('Kunne ikke åbne smagningen.')}));
+  subs.push(F.onSnapshot(F.collection(db, 'tastings', code, 'players'), q => {players = q.docs.map(d => ({id: d.id, ...d.data()})); render()}, fail));
+  if (isHost() || load('bs-pin-' + code)) ui.pin = load('bs-pin-' + code) || '';
+}
+
+function watchBids(code, tries = 0){
+  bidSub = F.onSnapshot(F.collection(db, 'tastings', code, 'bids'),
+    q => {bids = q.docs.map(d => ({id: d.id, ...d.data()})); render()},
+    e => {bidSub = null; if (tries < 10 && T?.phase !== 'bidding') setTimeout(() => {if (!bidSub && sess?.code === code) watchBids(code, tries + 1)}, 800)});
+}
+
+// ---------- Visning ----------
+function paint(html){
+  // Feltet man skriver i beholder sin tekst og markør, selv om databasen er et tastetryk bagud.
+  const a = document.activeElement, id = a?.id, typing = a?.tagName === 'INPUT' ? a.value : null, s0 = a?.selectionStart, s1 = a?.selectionEnd;
+  app.innerHTML = html;
+  if (id){const e = $(id); if (e){if (typing != null) e.value = typing; e.focus({preventScroll: true}); try{if (s0 != null) e.setSelectionRange(s0, s1)}catch(x){}}}
+}
+
+function render(){
+  if (setup) return;
+  if (!T || !sess) return;
+  const b = $('badge'); b.hidden = false; b.innerHTML = `Smagningskode<b>${esc(sess.code)}</b>`;
+  if (isHost() && !ui.pin){F.getDoc(tRef('private', 'host')).then(d => {ui.pin = d.data()?.pin || ''; store('bs-pin-' + sess.code, ui.pin); render()}).catch(() => {})}
+  paint(T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal());
+}
+
+function slotDone(i){return players.some(p => p.slot === i && p.submitted)}
+
+function vBidding(){
+  const me = mine(), host = isHost();
+  const done = Array.from({length: N()}, (_, i) => slotDone(i)), cnt = done.filter(Boolean).length;
+  const status = `<section class="card"><h3 style="font-size:24px">${cnt} af ${N()} har afleveret</h3>
+    <ul class="people">${done.map((d, i) => `<li class="${d ? 'ok' : ''}">${d ? '✓ ' : ''}${esc(nm(i))}</li>`).join('')}</ul></section>`;
+  let hostBox = '';
+  if (host){
+    const url = location.origin + location.pathname + '?kode=' + sess.code;
+    hostBox = `<section class="card"><div class="join"><div class="qr">${qrSvg(url)}</div><div>
+      <h3 style="font-size:24px">Inviter deltagerne</h3>
+      <p class="note">De scanner koden eller åbner <a href="${esc(url)}">${esc(url)}</a> og vælger deres navn. Smagningskoden er <b>${esc(sess.code)}</b>.</p>
+      <p class="note">Din værtskode: ${ui.showPin ? `<span class="pin">${esc(ui.pin || '…')}</span>` : `<button data-a="showPin">Vis</button>`} Brug den, hvis du skal styre smagningen fra en anden telefon.</p>
+    </div></div>
+    <div class="row"><span class="spacer"></span>${cnt < N() && !ui.revealConfirm
+      ? `<button data-a="revealAsk">Afslør vinene …</button>`
+      : cnt < N() ? `<span>Ikke alle har afleveret. Afslør alligevel?</span><button class="primary" data-a="reveal">Ja, afslør</button><button data-a="revealNo">Vent</button>`
+      : `<button class="primary" data-a="reveal">Alle har afleveret: afslør vinene →</button>`}</div></section>`;
+  }
+  let mineBox;
+  if (!me) mineBox = host && !ui.pick ? `<section class="card"><p class="lead">Du spiller ikke selv med. <button data-a="pickMe">Spil alligevel med</button></p></section>` : vPick();
+  else if (me.submitted) mineBox = `<section class="card"><h2>✓ Dine bud er afleveret</h2><p class="lead">${esc(nm(me.slot))} · Du kan rette dem, indtil værten afslører vinene.</p><div class="row"><button data-a="edit">Ret mine bud</button><button data-a="unpick">Ikke dig? Skift navn</button></div></section>`;
+  else mineBox = vForm(me.slot);
+  return `<div class="stack2">${hostBox}${mineBox}${status}</div>`;
+}
+
+function vPick(){
+  return `<section class="card"><h2>Hvem er du?</h2><p class="lead">Vælg dit navn.</p>
+  <div class="namepick">${Array.from({length: N()}, (_, i) => {
+    const taken = players.some(p => p.slot === i && p.id !== uid);
+    return `<button data-a="pick" data-i="${i}">${esc(nm(i))}${taken ? '<small>allerede valgt på en anden telefon</small>' : ''}</button>`;
+  }).join('')}</div></section>`;
+}
+
+function ensureDraft(){
+  if (!draft || !Array.isArray(draft.wines)) draft = {wines: []};
+  for (let w = 0; w < W(); w++) draft.wines[w] ??= {};
+}
+function saveDraft(){store(`bs-draft-${sess.code}-${uid}`, draft)}
+
+function vForm(slot){
+  ensureDraft();
+  const wines = Array.from({length: W()}, (_, w) => `<section class="card wine"><h3>Vin ${w + 1}</h3>
+    <div class="fields">${CATS.map(c => field(c, draft.wines[w], 'me', w, oo(w))).join('')}</div></section>`).join('');
+  return `<section><h2>Dine bud, ${esc(nm(slot))}</h2>
+  <p class="lead">Udfyld et bud for hver vin, mens I smager. Dine valg gemmes på telefonen. Tryk “Aflevér alle bud”, når du er færdig.</p>
+  ${wines}
+  <p class="msg" id="formMsg"></p>
+  <div class="row"><button data-a="unpick">Ikke dig? Skift navn</button><span class="spacer"></span><button class="primary" data-a="submit">Aflevér alle bud →</button></div></section>`;
+}
+
+// ---------- Point ----------
+function bidOf(slot){
+  const list = bids.filter(b => b.slot === slot);
+  list.sort((a, b) => (b.at?.toMillis?.() || 0) - (a.at?.toMillis?.() || 0));
+  return list[0];
+}
+function guessOf(slot, w){return bidOf(slot)?.wines?.[w] || {}}
+function keyOf(w){return T.key?.[w] || {}}
+function hasKey(w, k){return !!String(keyOf(w)[k] || '').trim()}
+// Et svar er: ikke besvaret (none), ikke vurderet endnu (unset), eller vurderet med 0/1/2.
+// Værtens egen markering går forud; ellers foreslår systemet ud fra facit.
+function mark(slot, w, k){
+  if (!String(guessOf(slot, w)[k] || '').trim()) return {l: 0, none: true};
+  const o = T.hit?.[`${slot}_${w}_${k}`];
+  if (o != null) return {l: o};
+  if (hasKey(w, k)) return {l: autoLevel(k, guessOf(slot, w), keyOf(w))};
+  return {l: 0, unset: true};
+}
+const lvl = (slot, w, k) => mark(slot, w, k).l;
+function score(slot, w){return CATS.reduce((a, c) => a + lvlPts(c.k, lvl(slot, w, c.k)), 0)}
+function maxW(w){return CATS.reduce((a, c) => a + lvlPts(c.k, 2), 0)}
+const shown = w => T.phase === 'final' || w <= T.cur;
+function total(slot){let t = 0; for (let w = 0; w < W(); w++) if (shown(w)) t += score(slot, w); return t}
+function ranking(){
+  const r = Array.from({length: N()}, (_, s) => ({s, t: total(s), v: Array.from({length: W()}, (_, w) => shown(w) ? score(s, w) : 0)}));
+  const cmp = (a, b) => b.t - a.t || a.v.reduce((d, x, i) => d || b.v[i] - x, 0);
+  r.sort(cmp); r.forEach((x, i) => x.rk = i && !cmp(x, r[i - 1]) ? r[i - 1].rk : i + 1);
+  return r;
+}
+
+function vBoard(){
+  const r = ranking(), me = mine()?.slot;
+  return `<section><h2 style="margin-top:22px">Stilling</h2><div class="scroll"><table><thead><tr><th>Deltager</th>${Array.from({length: W()}, (_, w) => `<th>Vin ${w + 1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+  ${r.map(x => `<tr class="${x.s === me ? 'me' : ''}"><td>${x.rk}. ${esc(nm(x.s))}</td>${x.v.map((v, w) => `<td>${shown(w) ? v : '–'}</td>`).join('')}<td class="t">${x.t}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+
+function vReveal(){
+  const w = T.cur, host = isHost(), last = w === W() - 1, key = keyOf(w), me = mine()?.slot;
+  const facit = host
+    ? `<section class="card facit"><h3>Facit for vin ${w + 1}</h3><div class="fields">${CATS.map(c => field(c, key, 'k', w, oo(w))).join('')}</div>
+       <p class="note" style="color:#f0d3db;margin-top:10px">Udfyld det, du kender. Svar, der passer med facit, får point automatisk. Tryk på en pointknap for at rette, fx ved stavefejl eller synonymer. Felter, du lader stå tomme, vises med “?”: tryk for at markere svaret som rigtigt eller forkert. Er appellationen også regionen, gives der kun point under region.</p></section>`
+    : `<section class="card facit"><h3>Facit for vin ${w + 1}</h3>${CATS.some(c => hasKey(w, c.k))
+       ? `<dl class="facitlist">${CATS.filter(c => hasKey(w, c.k)).map(c => `<div><dt>${c.l}</dt><dd>${esc(key[c.k])}</dd></div>`).join('')}</dl>`
+       : '<p>Værten vurderer svarene …</p>'}</section>`;
+  const cards = Array.from({length: N()}, (_, s) => {
+    const g = guessOf(s, w);
+    const rows = CATS.map(c => {
+      const m = mark(s, w, c.k), l = m.l, v = lvlPts(c.k, l);
+      return `<div class="srow"><span class="cat">${c.l}</span><span class="bud ${g[c.k] ? '' : 'empty'}">${g[c.k] ? esc(g[c.k]) : 'intet bud'}</span>
+      <button class="chip ${m.unset ? 'unset' : l === 2 ? 'full' : l === 1 ? 'half' : ''}" ${host && !m.none ? `data-a="tog" data-s="${s}" data-k="${c.k}"` : 'disabled'} aria-label="${c.l}: ${m.unset ? 'ikke vurderet' : v + ' point'}">${m.none ? '–' : m.unset ? '?' : v + ' p'}</button></div>`;
+    }).join('');
+    return `<div class="pcard ${s === me ? 'me' : ''}"><div class="who"><h3>${esc(nm(s))}</h3><span class="tot">${score(s, w)}<small> / ${maxW(w)}</small></span></div>${bidOf(s) ? rows : '<p class="lead">Intet bud afleveret.</p>'}</div>`;
+  }).join('');
+  const nav = host ? `<div class="row">${w > 0 ? `<button data-a="prev">← Vin ${w}</button>` : ''}<span class="spacer"></span><button class="primary" data-a="next">${last ? 'Vis slutstillingen →' : `Afslør vin ${w + 2} →`}</button></div>` : '';
+  return `<h2>Vin ${w + 1} af ${W()}</h2>${facit}<div class="grid score">${cards}</div>${nav}${vBoard()}`;
+}
+
+function vFinal(){
+  const r = ranking(), top = Math.max(1, r[0]?.t || 0), wins = r.filter(x => x.rk === 1).map(x => nm(x.s));
+  const max = Array.from({length: W()}, (_, w) => maxW(w)).reduce((a, b) => a + b, 0);
+  const host = isHost();
+  return `<h2>${esc(wins.join(' og '))} ${wins.length > 1 ? 'deler sejren' : 'vinder'}</h2>
+  <p class="lead">Slutstilling efter ${W()} vine · maks. ${max} point. Ved pointlighed afgør point på vin 1, derefter vin 2 osv.</p>
+  <div class="bars">${r.map(x => `<div class="bar ${x.rk === 1 ? 'first' : ''}"><span class="rk">${x.rk}</span><span>${esc(nm(x.s))}</span><span class="tr"><i style="width:${x.t / top * 100}%"></i></span><b>${x.t}</b></div>`).join('')}</div>
+  ${vBoard()}
+  <div class="row">${host ? `<button data-a="back">← Tilbage til vin ${W()}</button>` : ''}<span class="spacer"></span><button data-a="leave">Forlad smagningen</button>
+  ${host ? (ui.delConfirm ? `<span>Slet smagningen og alle bud?</span><button class="primary" data-a="delete">Ja, slet</button><button data-a="delNo">Fortryd</button>` : `<button class="danger" data-a="delAsk">Slet smagning</button>`) : ''}</div>`;
+}
+
+function qrSvg(text){
+  if (typeof qrcode !== 'function') return '';
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+  const q = qrcode(0, 'M'); q.addData(text, 'Byte'); q.make();
+  return q.createSvgTag({cellSize: 6, margin: 3, scalable: true});
+}
+
+function renderRules(){
+  $('rules').innerHTML = CATS.map(c => `<div class="rule"><b>${c.p} p</b>${c.l}${c.k === 'aar' ? ' (1 p for ét år +/−)' : ''}</div>`).join('');
+}
+
+// ---------- Handlinger ----------
+async function act(a, b){
+  try{
+    if (a === 'join') return join(clean($('joinCode').value));
+    if (a === 'claim') return claim();
+    if (a === 'newHost'){setup = {n: 4, names: [], me: 0, wines: 4}; return setupView()}
+    if (a === 'home'){setup = null; return home()}
+    if (a === 'inc' && setup.n < 30){setup.n++; return setupView()}
+    if (a === 'dec' && setup.n > 1){setup.n--; if (setup.me >= setup.n) setup.me = 0; return setupView()}
+    if (a === 'create'){b.disabled = true; return create()}
+    if (a === 'showPin'){ui.showPin = true; return render()}
+    if (a === 'pick') return F.setDoc(tRef('players', uid), {slot: +b.dataset.i, submitted: false});
+    if (a === 'pickMe'){ui.pick = true; return render()}
+    if (a === 'unpick') return F.deleteDoc(tRef('players', uid));
+    if (a === 'submit'){
+      ensureDraft();
+      const me = mine();
+      await F.setDoc(tRef('bids', uid), {slot: me.slot, wines: draft.wines, at: F.serverTimestamp()});
+      await F.setDoc(tRef('players', uid), {slot: me.slot, submitted: true});
+      return scrollTo(0, 0);
+    }
+    if (a === 'edit') return F.setDoc(tRef('players', uid), {slot: mine().slot, submitted: false});
+    if (a === 'revealAsk'){ui.revealConfirm = true; return render()}
+    if (a === 'revealNo'){ui.revealConfirm = false; return render()}
+    if (a === 'reveal'){ui.revealConfirm = false; openOther.clear(); await F.updateDoc(tRef(), {phase: 'reveal', cur: 0}); return scrollTo(0, 0)}
+    if (a === 'tog'){
+      const s = +b.dataset.s, k = b.dataset.k, m = mark(s, T.cur, k), l = m.l;
+      const n = m.unset ? 2 : k === 'aar' ? (l === 2 ? 1 : l === 1 ? 0 : 2) : (l === 2 ? 0 : 2);
+      return F.updateDoc(tRef(), {[`hit.${s}_${T.cur}_${k}`]: n});
+    }
+    if (a === 'next'){openOther.clear(); await F.updateDoc(tRef(), T.cur < W() - 1 ? {cur: T.cur + 1} : {phase: 'final'}); return scrollTo(0, 0)}
+    if (a === 'prev'){openOther.clear(); return F.updateDoc(tRef(), {cur: T.cur - 1})}
+    if (a === 'back') return F.updateDoc(tRef(), {phase: 'reveal', cur: W() - 1});
+    if (a === 'leave'){store('bs-session', null); sess = null; return home()}
+    if (a === 'delAsk'){ui.delConfirm = true; return render()}
+    if (a === 'delNo'){ui.delConfirm = false; return render()}
+    if (a === 'delete'){
+      const code = sess.code;
+      for (const sub of ['bids', 'players', 'claims']){
+        const q = await F.getDocs(F.collection(db, 'tastings', code, sub)).catch(() => null);
+        for (const d of q?.docs || []) await F.deleteDoc(d.ref).catch(() => {});
+      }
+      await F.deleteDoc(tRef('private', 'host')).catch(() => {});
+      await F.deleteDoc(tRef());
+      store('bs-session', null); store(`bs-draft-${code}-${uid}`, null); sess = null;
+      return home('Smagningen er slettet.');
+    }
+  }catch(e){fail(e)}
+}
+
+// Felt-ændringer: p = 'me' (mit bud), 'k' (facit)
+function target(p, w){
+  if (p === 'me'){ensureDraft(); return draft.wines[w]}
+  return {...keyOf(w)};
+}
+function setField(p, w, k, v){
+  const o = target(p, w);
+  if (k === 'land' && o.land !== v){
+    o.region = ''; if (o.type && !(TYPES[v] || SWEET).includes(o.type)) o.type = '';
+    openOther.delete(`${w}:${p}-region`); openOther.delete(`${w}:${p}-type`);
+  }
+  if (p === 'me'){o[k] = v; saveDraft(); return Promise.resolve()}
+  // Facit gemmes felt for felt, så hurtige ændringer i flere felter ikke overskriver hinanden.
+  const upd = {[`key.${w}.${k}`]: v};
+  if (k === 'land' && keyOf(w).land !== v){upd[`key.${w}.region`] = ''; if (o.type !== keyOf(w).type) upd[`key.${w}.type`] = o.type}
+  return F.updateDoc(tRef(), upd);
+}
+function fieldIds(t){const m = t.id.match(/^f-(\d+)-(me|k)-(\w+?)(-o)?$/); return m && {w: +m[1], p: m[2], k: m[3]}}
+
+app.addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]'); if (b) act(b.dataset.a, b);
+});
+app.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'joinCode') act('join');
+  if (e.target.id === 'claimPin') act('claim');
+});
+app.addEventListener('input', e => {
+  const t = e.target;
+  if ('sn' in t.dataset){setup.names[+t.dataset.sn] = t.value; return}
+  if (t.tagName !== 'INPUT') return;
+  const f = fieldIds(t); if (!f) return;
+  setField(f.p, f.w, f.k, t.value).catch(fail);
+});
+app.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'setupMe'){setup.me = +t.value; return setupView()}
+  if (t.id === 'setupWines'){setup.wines = +t.value; return}
+  if (t.tagName !== 'SELECT') return;
+  const f = fieldIds(t); if (!f) return;
+  const key = `${f.w}:${f.p}-${f.k}`;
+  let v = t.value;
+  if (v === '__o'){openOther.add(key); v = ''} else openOther.delete(key);
+  setField(f.p, f.w, f.k, v).then(() => {
+    if (f.p === 'me') render();
+    if (t.value === '__o') setTimeout(() => $(`f-${f.w}-${f.p}-${f.k}-o`)?.focus(), 50);
+  }).catch(fail);
+});
+
+init().catch(e => {app.innerHTML = `<section class="card"><h2>Siden kunne ikke starte</h2><p class="lead">${esc(e.message)}</p></section>`});

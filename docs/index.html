@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blindsmagning</title>
+<meta name="description" content="Blindsmagning af vin med point efter DM i Blindsmagnings rettenøgle. Deltagerne afgiver bud fra deres egen telefon med en smagningskode.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div><h1>Blindsmagning</h1><p>Point efter DM i Blindsmagnings rettenøgle</p></div>
+  <div class="codebadge" id="badge" hidden></div>
+</div></header>
+<main><div class="wrap" id="app"><p class="lead">Indlæser …</p></div></main>
+<footer class="foot"><div class="wrap">
+  <details id="settings"><summary>Pointnøgle og regler</summary>
+  <div class="rules" id="rules"></div>
+  <p class="note">Rettenøglen fra <a href="https://www.dmblindsmagning.dk/om-konkurrencen">dmblindsmagning.dk</a> (Det Åbne Danmarksmesterskab i Blindsmagning). Der gives kun point for helt korrekte svar, aldrig halve point og aldrig minuspoint. Region er de store vingeografiske enheder (fx Bourgogne, Piemonte, Mendoza). Appellation er den officielle appellation på etiketten. Er appellationen også regionen, gives der kun point under region. Almindeligt kendte synonymer for druesorter godkendes. Årgang kan også være NV eller en fast aldersangivelse. Ved flere type-/kvalitetsbetegnelser på etiketten er alle gyldige, men der gives højst 2 point. Ved pointlighed afgøres placeringen af pointene for vin 1, derefter vin 2 osv.</p>
+  </details>
+</div></footer>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

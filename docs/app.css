@@ -1,0 +1,30 @@
+.codebadge{background:#fff;color:var(--wine);border-radius:12px;padding:8px 14px;text-align:center;font-size:13px;line-height:1.2}
+.codebadge b{display:block;font:600 24px/1.1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em}
+.foot{padding:8px 16px 40px}
+.stack2{display:grid;gap:14px}
+.home{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+.home h2{font-size:30px}
+.inline{display:flex;gap:10px;flex-wrap:wrap}.inline input{flex:1 1 160px}
+.bigcode{font:600 30px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
+input.bigcode{font-size:24px}
+.msg{margin:10px 0 0;font-size:14px;color:var(--bad)}.msg:empty{display:none}.msg.good{color:light-dark(#3e5a00,var(--acc))}
+.join{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center}
+.join .qr{width:160px;background:#fff;border-radius:10px;padding:4px}.join .qr svg{display:block;width:100%;height:auto}
+.join a{color:var(--wine2);overflow-wrap:anywhere}
+.people{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0;padding:0;list-style:none}
+.people li{border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--bg)}
+.people li.ok{border-color:var(--acc);background:light-dark(#f6fbe6,#1c2410);font-weight:600}
+.namepick{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:10px}
+.namepick button{min-height:56px;font-size:18px}
+.namepick small{display:block;font-size:12px;color:var(--mute)}
+.wine{margin-top:16px}
+.wine h3{font-size:26px;margin-bottom:10px}
+.facitlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:6px 14px;margin:0}
+.facitlist div{font-size:15px}.facitlist dt{font-size:13px;color:#f0d3db}.facitlist dd{margin:0;font-weight:600}
+.me{outline:3px solid var(--acc);outline-offset:-1px}
+.pin{font:600 20px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.1em}
+.danger{color:var(--bad)}
+@media(max-width:600px){.join{grid-template-columns:minmax(0,1fr)}.join .qr{width:200px}.top .codebadge b{font-size:20px}}
+.chip.unset{border-style:dashed;border-color:var(--wine2);color:var(--wine2)}
+.legend{font-size:13px;color:var(--mute);margin:10px 0 0}
+@media(min-width:601px){.srow{grid-template-columns:minmax(0,10em) minmax(0,1fr) auto}}.srow .cat{overflow-wrap:anywhere}

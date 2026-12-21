@@ -1,0 +1,52 @@
+rules_version = '2';
+// Regler for blindsmagningen. Kopieres ind i Firebase-konsollen: Firestore Database → Regler.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function tasting(code) { return get(/databases/$(database)/documents/tastings/$(code)).data; }
+    function isHost(code) { return signedIn() && tasting(code).hostUid == request.auth.uid; }
+    function bidding(code) { return tasting(code).phase == 'bidding'; }
+
+    match /tastings/{code} {
+      // Man skal kende koden: enkeltopslag er tilladt, at liste alle smagninger er ikke.
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.phase == 'bidding';
+      // Værten må ændre alt. Andre må kun overtage værtsrollen med den rigtige værtskode.
+      allow update: if signedIn() && (
+        resource.data.hostUid == request.auth.uid
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hostUid'])
+            && request.resource.data.hostUid == request.auth.uid
+            && exists(/databases/$(database)/documents/tastings/$(code)/claims/$(request.auth.uid))
+            && get(/databases/$(database)/documents/tastings/$(code)/claims/$(request.auth.uid)).data.pin
+               == get(/databases/$(database)/documents/tastings/$(code)/private/host).data.pin));
+      allow delete: if signedIn() && resource.data.hostUid == request.auth.uid;
+
+      // Værtskoden: kun værten kan læse den.
+      match /private/{doc} {
+        allow read, write: if isHost(code);
+      }
+      // Forsøg på at overtage værtsrollen: kan skrives, men ikke læses af andre.
+      match /claims/{uid} {
+        allow create, update: if signedIn() && request.auth.uid == uid;
+        allow delete: if isHost(code);
+      }
+      // Hvem er med, og hvem har afleveret. Ingen svar her.
+      match /players/{uid} {
+        allow read: if signedIn();
+        allow create, update: if signedIn() && request.auth.uid == uid && bidding(code)
+          && request.resource.data.slot is int;
+        allow delete: if signedIn() && (request.auth.uid == uid || isHost(code));
+      }
+      // Buddene: kun ejeren kan se sit bud, indtil vinene afsløres. Heller ikke værten.
+      match /bids/{uid} {
+        allow get: if signedIn() && (request.auth.uid == uid || !bidding(code));
+        allow list: if signedIn() && !bidding(code);
+        allow create, update: if signedIn() && request.auth.uid == uid && bidding(code);
+        allow delete: if isHost(code);
+      }
+    }
+  }
+}
