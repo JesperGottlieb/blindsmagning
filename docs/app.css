@@ -84,8 +84,6 @@ button.big{min-height:56px;padding:12px 22px;font-size:18px}
 .pour.ready .pourgo{opacity:1;pointer-events:auto}
 .pourgo:focus-visible{outline:3px solid #fff;outline-offset:3px}
 /* Pointnøgle og regler som tydeligt link */
-#settings>summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;color:var(--wine2);font-weight:700;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px;list-style:none}
+#settings>summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--wine2);font-weight:400;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px;list-style:none}
 #settings>summary::-webkit-details-marker{display:none}
-#settings>summary::before{content:"▸";text-decoration:none;display:inline-block;transition:transform .2s}
-#settings[open]>summary::before{transform:rotate(90deg)}
 #settings>summary:hover{text-decoration-thickness:3px}
