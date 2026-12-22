@@ -319,7 +319,7 @@ function vForm(slot){
 }
 function goStep(st, anim){
   ui.step = st; store(`bs-step-${sess.code}`, st); render(); scrollTo(0, 0);
-  if (anim) pour(`Vin ${st.w + 1}`);
+  if (anim) pour(st.w + 1);
 }
 function qNext(){
   const {w, q} = ui.step, nq = CATS.length;

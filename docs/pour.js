@@ -1,16 +1,16 @@
-// Skænke-animation mellem vinene i budskemaet: en flaske skænker rødvin op i et glas, og "Vin N" vises.
-// pour(label): viser animationen ovenpå siden (ca. 2 sekunder). Tryk for at springe over. Ingen eksterne biblioteker.
+// Skænke-animation mellem vinene i budskemaet: en flaske skænker rødvin op i et glas under teksten "Klar til vin N".
+// Når glasset er fyldt, kommer knappen "Start", og først når den trykkes, lukkes billedet. Ingen eksterne biblioteker.
 const IN = 450, POUR = 1050, OUT = 400, FADE = 350;   // ms: flaske ind, skænk, flaske ud, udtoning
 let stop = null;
 
-export function pour(label){
+export function pour(n){
   stop?.();
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const box = document.createElement('div');
   box.className = 'pour';
-  box.setAttribute('role', 'status');
-  box.innerHTML = `<canvas></canvas><p class="pourt"></p><small>Tryk for at springe over</small>`;
-  box.querySelector('.pourt').textContent = label;
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', `Klar til vin ${n}`);
+  box.innerHTML = `<canvas></canvas><p class="pourt">Klar til vin ${n}</p><button class="pourgo" type="button">Start</button>`;
   document.body.append(box);
 
   const cv = box.querySelector('canvas'), cx = cv.getContext('2d');
@@ -91,7 +91,9 @@ export function pour(label){
   const close = () => {cancelAnimationFrame(raf); clearTimeout(timer); removeEventListener('resize', size); box.remove(); if (stop === close) stop = null};
   const fadeOut = () => {clearTimeout(timer); box.classList.add('out'); timer = setTimeout(close, FADE)};
   stop = close;
-  box.addEventListener('click', fadeOut);
+  const go = box.querySelector('.pourgo');
+  go.addEventListener('click', fadeOut);
   if (!reduce) raf = requestAnimationFrame(frame);
-  timer = setTimeout(fadeOut, reduce ? 700 : IN + POUR + OUT + 150);
+  // Start-knappen kommer frem, når glasset er fyldt
+  timer = setTimeout(() => {box.classList.add('ready'); go.focus({preventScroll: true})}, reduce ? 0 : IN + POUR + OUT);
 }
