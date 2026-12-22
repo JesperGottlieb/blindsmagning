@@ -79,15 +79,62 @@ export function celebrate(title, sub = ''){
     const tw = cx.measureText('Gottlieb').width; if (tw > lw * .82){fs = Math.floor(fs * lw * .82 / tw); cx.font = `700 ${fs}px Georgia, serif`}
     cx.fillText('Gottlieb', 0, ly + lh * .62);
     cx.fillStyle = '#c9a043'; cx.fillRect(-lw * .18, ly + lh * .82, lw * .36, H * .004);
-    // Proppen med ståltråd, så længe den sidder i
+    // Toppen af flasken. Før knaldet: guldfolie over proppen som en kuppel, ståltrådskurv (muselet)
+    // med en rund metalplade på toppen, ben ned langs kuplen og en snoet ring om flaskens læbe.
+    // Efter knaldet: åben flaskemunding og flænset folie.
+    const lw2 = Math.max(1.3, H * .0045);
     if (!popped){
-      cx.fillStyle = '#e2c27f'; cx.beginPath(); cx.ellipse(0, -H - nw * .45, nw * .58, nw * .55, 0, 0, 7); cx.fill();
-      cx.strokeStyle = '#d9dde2'; cx.lineWidth = Math.max(1.2, H * .004);
-      for (const x of [-.4, 0, .4]){cx.beginPath(); cx.moveTo(x * nw, -H - nw * .95); cx.lineTo(x * nw * 1.2, -H + nw * .1); cx.stroke()}
-      cx.beginPath(); cx.moveTo(-nw * .62, -H + nw * .05); cx.lineTo(nw * .62, -H + nw * .05); cx.stroke();
+      const dome = new Path2D();
+      dome.moveTo(-nw * .55, -H + nw * .28);
+      dome.lineTo(-nw * .56, -H - nw * .1);
+      dome.bezierCurveTo(-nw * .6, -H - nw * .75, -nw * .38, -H - nw * .98, 0, -H - nw * .98);
+      dome.bezierCurveTo(nw * .38, -H - nw * .98, nw * .6, -H - nw * .75, nw * .56, -H - nw * .1);
+      dome.lineTo(nw * .55, -H + nw * .28); dome.closePath();
+      const fd = cx.createLinearGradient(-nw * .6, 0, nw * .6, 0);
+      fd.addColorStop(0, '#6e5112'); fd.addColorStop(.35, '#f7dc8a'); fd.addColorStop(.48, '#fff3c4'); fd.addColorStop(.65, '#d7ad4a'); fd.addColorStop(1, '#5c430d');
+      cx.fillStyle = fd; cx.fill(dome);
+      cx.fillStyle = 'rgba(0,0,0,.18)'; cx.fillRect(-nw * .56, -H + nw * .2, nw * 1.12, nw * .08);   // læben under folien
+      // Kurvens ben
+      const steel = cx.createLinearGradient(-nw * .6, 0, nw * .6, 0);
+      steel.addColorStop(0, '#8b9298'); steel.addColorStop(.45, '#f4f6f8'); steel.addColorStop(1, '#7c8389');
+      cx.strokeStyle = steel; cx.lineWidth = lw2; cx.lineCap = 'round';
+      for (const k of [-1, 1]){
+        cx.beginPath(); cx.moveTo(k * nw * .28, -H - nw * .98);
+        cx.bezierCurveTo(k * nw * .56, -H - nw * .8, k * nw * .6, -H - nw * .3, k * nw * .5, -H + nw * .12); cx.stroke();
+      }
+      cx.beginPath(); cx.moveTo(0, -H - nw * .98); cx.lineTo(0, -H + nw * .12); cx.stroke();
+      // Ring om læben med snoet ende
+      cx.lineWidth = lw2 * 1.4; cx.beginPath(); cx.moveTo(-nw * .6, -H + nw * .14); cx.lineTo(nw * .6, -H + nw * .14); cx.stroke();
+      cx.lineWidth = lw2; cx.beginPath(); cx.ellipse(nw * .66, -H + nw * .22, nw * .08, nw * .12, .4, 0, 7); cx.stroke();
+      // Metalpladen på toppen
+      cx.fillStyle = steel; cx.beginPath(); cx.ellipse(0, -H - nw * .98, nw * .34, nw * .09, 0, 0, 7); cx.fill();
+      cx.fillStyle = '#c9a043'; cx.beginPath(); cx.ellipse(0, -H - nw * 1.0, nw * .2, nw * .05, 0, 0, 7); cx.fill();
     } else {
-      cx.fillStyle = '#6e5112'; cx.fillRect(-nw * .52, -H - 2, nw * 1.04, 5);           // flænset folie
+      // Glasset over den flænsede folie, med læbe og åben munding
+      cx.fillStyle = '#1a4d2c'; cx.fillRect(-nw / 2, -H, nw, nw * .4);
+      cx.fillStyle = '#123d22'; cx.fillRect(-nw * .56, -H, nw * 1.12, nw * .2);
+      cx.fillStyle = '#020a05'; cx.beginPath(); cx.ellipse(0, -H, nw * .36, nw * .08, 0, 0, 7); cx.fill();
+      cx.fillStyle = f; cx.beginPath(); cx.moveTo(-nw / 2, -H + nw * .6);
+      for (let i = 0; i <= 8; i++) cx.lineTo(-nw / 2 + nw * i / 8, -H + nw * (i % 2 ? .32 : .46));
+      cx.lineTo(nw / 2, -H + nw * .6); cx.closePath(); cx.fill();
     }
+    cx.restore();
+  }
+
+  // Den løse prop: svampeform med bred top og sammenpresset skaft, ståltrådskurven sidder stadig på.
+  function drawCork(x, y, r, s){
+    cx.save(); cx.translate(x, y); cx.rotate(r);
+    const g = cx.createLinearGradient(-s * .6, 0, s * .6, 0);
+    g.addColorStop(0, '#a9824a'); g.addColorStop(.45, '#e8cf9c'); g.addColorStop(1, '#9c7640');
+    cx.fillStyle = g; cx.beginPath();
+    cx.moveTo(-s * .36, s * .85); cx.lineTo(-s * .34, -s * .05);
+    cx.bezierCurveTo(-s * .62, -s * .1, -s * .62, -s * .7, 0, -s * .7);
+    cx.bezierCurveTo(s * .62, -s * .7, s * .62, -s * .1, s * .34, -s * .05);
+    cx.lineTo(s * .36, s * .85); cx.closePath(); cx.fill();
+    cx.fillStyle = 'rgba(90,60,25,.45)'; cx.fillRect(-s * .36, s * .55, s * .72, s * .05); cx.fillRect(-s * .36, s * .7, s * .72, s * .05);
+    cx.strokeStyle = '#dfe3e6'; cx.lineWidth = Math.max(1.2, s * .05);
+    cx.beginPath(); cx.moveTo(-s * .45, -s * .35); cx.lineTo(s * .45, -s * .35); cx.moveTo(0, -s * .7); cx.lineTo(0, -s * .05); cx.stroke();
+    cx.fillStyle = '#d9dde2'; cx.beginPath(); cx.ellipse(0, -s * .7, s * .3, s * .08, 0, 0, 7); cx.fill();
     cx.restore();
   }
 
@@ -200,8 +247,7 @@ export function celebrate(title, sub = ''){
     });
     if (cork){
       cork.x += cork.vx * dt; cork.y += cork.vy * dt; cork.vy += 1100 * dt; cork.r += 12 * dt;
-      cx.save(); cx.translate(cork.x, cork.y); cx.rotate(cork.r); cx.fillStyle = '#e2c27f';
-      cx.beginPath(); cx.ellipse(0, 0, cork.s * .6, cork.s * .5, 0, 0, 7); cx.fill(); cx.restore();
+      drawCork(cork.x, cork.y, cork.r, cork.s);
       if (cork.y > h + 60) cork = null;
     }
     // Flasken tegnes til sidst, så den står foran gnisterne.
