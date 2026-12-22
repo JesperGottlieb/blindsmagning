@@ -392,7 +392,8 @@ function qrSvg(text){
 }
 
 function renderRules(){
-  $('rules').innerHTML = CATS.map(c => `<div class="rule"><b>${c.p} p</b>${c.l}${c.k === 'aar' ? ' (1 p for ét år +/−)' : ''}</div>`).join('');
+  const lab = c => c.k === 'aar' ? 'Årgang<small>1 p ved ±1 år</small>' : c.k === 'type' ? 'Type<small>kvalitetsbetegnelse</small>' : c.l;
+  $('rules').innerHTML = CATS.map(c => `<div class="rule"><b>${c.p} p</b>${lab(c)}</div>`).join('');
 }
 
 // ---------- Handlinger ----------
