@@ -68,7 +68,8 @@ export function celebrate(title, sub = ''){
     // Guldfolie over halsen og skulderen
     const f = cx.createLinearGradient(-bw / 2, 0, bw / 2, 0);
     f.addColorStop(0, '#6e5112'); f.addColorStop(.38, '#f7dc8a'); f.addColorStop(.5, '#fff3c4'); f.addColorStop(.62, '#d7ad4a'); f.addColorStop(1, '#5c430d');
-    cx.save(); cx.clip(body); cx.fillStyle = f; cx.fillRect(-bw, -H, bw * 2, H * .3);
+    cx.save(); cx.clip(body); cx.fillStyle = f; cx.fillRect(-bw, -H + nw * .55, bw * 2, H * .3 - nw * .55);
+    cx.fillStyle = 'rgba(255,240,190,.6)'; cx.fillRect(-bw, -H + nw * .55, bw * 2, Math.max(1, nw * .04));
     cx.fillStyle = 'rgba(0,0,0,.25)'; cx.fillRect(-bw, -H * .71, bw * 2, H * .012); cx.restore();
     // Etiket med guldkant
     const lw = bw * .84, lh = H * .22, ly = -H * .44;
@@ -83,6 +84,12 @@ export function celebrate(title, sub = ''){
     cx.fillStyle = '#c9a043'; cx.fillRect(-lw * .18, ly + lh * .82, lw * .36, H * .004);
     // Proppen som på en rigtig champagneflaske: korken stikker op over folien,
     // holdt af ståltråd med en sølvplade på toppen.
+    // Grøn glaskant (flaskens læbe) over folien, som korken kommer op af
+    const glass = cx.createLinearGradient(-nw * .6, 0, nw * .6, 0);
+    glass.addColorStop(0, '#03120a'); glass.addColorStop(.3, '#1d5232'); glass.addColorStop(.42, '#5f9c74'); glass.addColorStop(.55, '#1a4a2d'); glass.addColorStop(1, '#020a05');
+    cx.fillStyle = glass;
+    cx.beginPath(); cx.roundRect(-nw * .5, -H + nw * .2, nw, nw * .37, 2); cx.fill();
+    cx.beginPath(); cx.roundRect(-nw * .56, -H, nw * 1.12, nw * .26, nw * .08); cx.fill();
     const steel = cx.createLinearGradient(-nw * .6, 0, nw * .6, 0);
     steel.addColorStop(0, '#7d848a'); steel.addColorStop(.4, '#f5f7f9'); steel.addColorStop(.6, '#c9ced3'); steel.addColorStop(1, '#6f767c');
     if (!popped){
@@ -111,7 +118,7 @@ export function celebrate(title, sub = ''){
       // Sølvpladen midt på toppen
       cx.fillStyle = steel; cx.beginPath(); cx.roundRect(-c * .26, -H - c * .94, c * .52, c * .11, c * .04); cx.fill();
     } else {
-      cx.fillStyle = '#6e5112'; cx.fillRect(-nw * .52, -H - 2, nw * 1.04, 5);           // flænset folie
+      cx.fillStyle = '#010804'; cx.beginPath(); cx.ellipse(0, -H + 1, nw * .36, nw * .07, 0, 0, 7); cx.fill();   // åben munding
     }
     cx.restore();
   }
