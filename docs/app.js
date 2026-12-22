@@ -254,7 +254,7 @@ function vBidding(){
   }
   let mineBox;
   if (!me) mineBox = [['mine', host && !ui.pick ? `<section class="card"><p class="lead">Du spiller ikke selv med. <button data-a="pickMe">Spil alligevel med</button></p></section>` : vPick()]];
-  else if (me.submitted) mineBox = [['mine', `<section class="card"><h2>✓ Dine bud er afleveret</h2><p class="lead">${esc(nm(me.slot))} · Du kan rette dem, indtil værten afslører vinene.</p><div class="row"><button data-a="edit">Ret mine bud</button><button data-a="unpick">Ikke dig? Skift navn</button></div></section>`]];
+  else if (me.submitted) mineBox = [['mine', `<section class="card"><h2>✓ Sådan! Dine bud er afleveret</h2><p class="lead">${host ? 'Afslør vinene, når alle deltagere er klar.' : 'Nu kan du ikke gøre mere. Vent på, at quizmasteren offentliggør resultatet.'}</p><p class="note">${esc(nm(me.slot))} · Du kan stadig rette dine bud, indtil vinene bliver afsløret.</p><div class="row"><button data-a="edit">Ret mine bud</button><button data-a="unpick">Ikke dig? Skift navn</button></div></section>`]];
   else if (!load('bs-brief-' + sess.code)) mineBox = [['mine', vBrief()]];
   else mineBox = vForm(me.slot);
   return [['host', hostBox], ...mineBox, ['status', status]];
@@ -304,7 +304,9 @@ function vForm(slot){
   if (st.sum){
     const wines = Array.from({length: W()}, (_, w) => `<section class="card sum"><h3>Vin ${w + 1}</h3>
       ${CATS.map((c, q) => `<button class="sumrow" data-a="goQ" data-w="${w}" data-q="${q}"><span>${c.k === 'type' ? 'Type' : c.l}</span><b class="${draft.wines[w][c.k] ? '' : 'empty'}">${draft.wines[w][c.k] ? esc(draft.wines[w][c.k]) : '–'}</b></button>`).join('')}</section>`).join('');
-    return [['mine-top', `<h2>Dine bud, ${esc(nm(slot))}</h2><p class="lead">Tjek dine svar. Tryk på et svar for at rette det.</p>`],
+    return [['mine-top', `<h2>Dine bud, ${esc(nm(slot))}</h2>
+      <div class="row" style="margin:14px 0 10px"><button class="primary big" data-a="submit">Aflevér alle bud →</button></div>
+      <p class="lead">Tjek dine svar herunder (hvilket for de fleste ikke er nødvendigt). Tryk på et svar for at rette det.</p>`],
       ['sum', `<div class="grid">${wines}</div>`],
       ['mine-foot', `<p class="msg" id="formMsg"></p><div class="row"><button data-a="qBack">← Tilbage</button><span class="spacer"></span><button class="primary big" data-a="submit">Aflevér alle bud →</button></div>`]];
   }
@@ -410,7 +412,9 @@ function vTools(){
   const del = !isHost() ? '' : ui.delConfirm
     ? `<span>Slet smagningen og alle bud for alle deltagere?</span><button class="primary" data-a="delete">Ja, slet</button><button data-a="delNo">Fortryd</button>`
     : `<button class="danger" data-a="delAsk">Slet smagning</button>`;
-  return `<section class="tools">${isHost() ? '<h3>Vært</h3>' : ''}<div class="row"><button data-a="leave">Forlad smagningen</button><span class="spacer"></span>${del}</div>
+  return `<section class="tools">${isHost() ? '<h3>Vært</h3>' : ''}<div class="row">${ui.leaveConfirm
+    ? `<span>Vil du forlade smagningen på denne telefon?</span><button class="primary" data-a="leave">Ja, forlad</button><button data-a="leaveNo">Fortryd</button>`
+    : `<button data-a="leaveAsk">Forlad smagningen</button>`}<span class="spacer"></span>${del}</div>
   ${isHost() ? '<p class="note">“Forlad smagningen” lukker den kun på denne telefon. Du kan vende tilbage med smagningskoden og værtskoden.</p>' : ''}</section>`;
 }
 
@@ -470,7 +474,9 @@ async function act(a, b){
     if (a === 'next'){openOther.clear(); await F.updateDoc(tRef(), T.cur < W() - 1 ? {cur: T.cur + 1} : {phase: 'final'}); return scrollTo(0, 0)}
     if (a === 'prev'){openOther.clear(); return F.updateDoc(tRef(), {cur: T.cur - 1})}
     if (a === 'back') return F.updateDoc(tRef(), {phase: 'reveal', cur: W() - 1});
-    if (a === 'leave'){store('bs-session', null); sess = null; ui.delConfirm = false; return home()}
+    if (a === 'leaveAsk'){ui.leaveConfirm = true; return render()}
+    if (a === 'leaveNo'){ui.leaveConfirm = false; return render()}
+    if (a === 'leave'){store('bs-session', null); sess = null; ui.delConfirm = false; ui.leaveConfirm = false; return home()}
     if (a === 'delAsk'){ui.delConfirm = true; return render()}
     if (a === 'delNo'){ui.delConfirm = false; return render()}
     if (a === 'delete'){b.disabled = true; return deleteTasting(sess.code)}
