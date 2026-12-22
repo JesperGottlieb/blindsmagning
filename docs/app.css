@@ -31,13 +31,17 @@ input.bigcode{font-size:24px}
 .tools{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}.tools h3{font-size:22px}
 #app>[data-k]:empty{display:none}#app>[data-k]+[data-k]{margin-top:14px}#app>[data-k^=wine-]+[data-k^=wine-]{margin-top:0}
 /* Fyrværkeri for vinderen */
-.fw{position:fixed;inset:0;z-index:100;background:rgba(20,4,10,.82);display:grid;place-items:center;cursor:pointer;animation:fwin .4s ease-out;transition:opacity .6s}
+.fw{position:fixed;inset:0;z-index:100;background:rgba(20,4,10,.85);display:grid;place-items:start center;padding-top:14vh;cursor:pointer;animation:fwin .4s ease-out;transition:opacity .6s}
 .fw.out{opacity:0}
 .fw canvas{position:absolute;inset:0;width:100%;height:100%}
-.fwmsg{position:relative;text-align:center;color:#fff;padding:24px;max-width:92vw;pointer-events:none}
-.fwt{font-family:"DM Serif Display",Georgia,serif;font-size:clamp(38px,11vw,92px);line-height:1.02;margin:0 0 14px;color:var(--acc);text-shadow:0 4px 30px rgba(0,0,0,.6);animation:fwpop .9s cubic-bezier(.2,1.6,.4,1) both}
+.fwmsg{position:relative;text-align:center;color:#fff;padding:24px;max-width:92vw;pointer-events:none;opacity:0;transition:opacity .3s}
+.fw.pop .fwmsg{opacity:1}
+.fwt{white-space:pre-line;font-family:"DM Serif Display",Georgia,serif;font-size:clamp(38px,11vw,92px);line-height:1.02;margin:0 0 14px;color:var(--acc);text-shadow:0 4px 30px rgba(0,0,0,.6)}
+.fw.pop .fwt{animation:fwpop .9s cubic-bezier(.2,1.6,.4,1) both}
 .fws{font-size:clamp(17px,4.5vw,24px);margin:0 0 22px;opacity:.95}
 .fwmsg small{opacity:.6}
 @keyframes fwin{from{opacity:0}}
 @keyframes fwpop{from{transform:scale(.4);opacity:0}}
 @media (prefers-reduced-motion: reduce){.fw,.fwt{animation:none}}
+.brief ul{margin:8px 0 14px;padding-left:20px;display:grid;gap:8px;line-height:1.45}
+.brief .disclaimer{font-style:italic;font-weight:600;color:var(--wine2);margin:0 0 14px}

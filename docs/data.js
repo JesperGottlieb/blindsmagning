@@ -8,7 +8,7 @@ const CATS=[
  {k:'drue',l:'Dominerende drue',p:8},
  {k:'drue2',l:'Yderligere druesort',p:2},
  {k:'aar',l:'Årgang',p:2},
- {k:'type',l:'Type-/kvalitetsbetegnelse',p:2}
+ {k:'type',l:'Type-/kvalitetsbetegnelse',h:'Type (fx Riserva, Spätlese, Grand Cru)',p:2}
 ];
 const P=Object.fromEntries(CATS.map(c=>[c.k,c.p])),NEAR=1;
 
@@ -63,16 +63,16 @@ function listFor(k,land){
 }
 // p = deltagerindex eller 'k' for facit
 export function field(c,o,p,w,openOther){
-  const v=o[c.k]||'',land=o.land||'',id=`f-${w}-${p}-${c.k}`,tag=`data-p="${p}" data-f="${c.k}"`;
+  const lab=p==='me'&&c.h?c.h:c.l,v=o[c.k]||'',land=o.land||'',id=`f-${w}-${p}-${c.k}`,tag=`data-p="${p}" data-f="${c.k}"`;
   const list=c.k==='app'?null:listFor(c.k,land);
-  if(!land&&(c.k==='region'||c.k==='type'))return `<label>${c.l}<select id="${id}" disabled><option>Vælg land først</option></select></label>`;
+  if(!land&&(c.k==='region'||c.k==='type'))return `<label>${lab}<select id="${id}" disabled><option>Vælg land først</option></select></label>`;
   if(!list){
     const ph=c.k==='app'?'Skriv appellation':c.k==='region'&&!land?'Vælg land først':'Skriv selv';
-    return `<label>${c.l}<input id="${id}" ${tag} value="${esc(v)}" placeholder="${ph}" autocomplete="off"></label>`;
+    return `<label>${lab}<input id="${id}" ${tag} value="${esc(v)}" placeholder="${ph}" autocomplete="off"></label>`;
   }
   const other=(v&&!list.includes(v))||openOther.has(`${p}-${c.k}`);
   let o2=c.k==='drue'||c.k==='drue2'?`<optgroup label="Røde">${opts(RED,v)}</optgroup><optgroup label="Hvide">${opts(WHITE,v)}</optgroup>`:opts(list,v);
-  return `<label>${c.l}<select id="${id}" ${tag}><option value="">– vælg –</option>${o2}<option value="__o" ${other?'selected':''}>Andet …</option></select>
+  return `<label>${lab}<select id="${id}" ${tag}><option value="">– vælg –</option>${o2}<option value="__o" ${other?'selected':''}>Andet …</option></select>
   ${other?`<input id="${id}-o" ${tag} data-o="1" value="${esc(v)}" placeholder="${c.k==='aar'?'fx 10-års':'Skriv selv'}" autocomplete="off">`:''}</label>`;
 }
 

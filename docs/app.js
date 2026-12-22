@@ -221,7 +221,7 @@ function party(){
   const win = r.filter(x => x.t === top).map(x => x.s), me = mine()?.slot, names = s => s.map(nm).join(' og ');
   if (win.includes(me)){
     const others = win.filter(s => s !== me);
-    celebrate('Din gane er for vild!', others.length ? `Du deler sejren med ${names(others)} · ${top} point` : `Du vandt med ${top} point`);
+    celebrate('Stort tillykke!\nDin gane er for vild!', others.length ? `Du deler sejren med ${names(others)} · ${top} point` : `Du vandt med ${top} point`);
   } else {
     const sub = `${win.length > 1 ? 'Delt sejr' : 'Vinder'} med ${top} point`;
     if (me == null) celebrate(`${names(win)} – din gane er for vild!`, sub); // værten spiller ikke med
@@ -252,8 +252,23 @@ function vBidding(){
   let mineBox;
   if (!me) mineBox = [['mine', host && !ui.pick ? `<section class="card"><p class="lead">Du spiller ikke selv med. <button data-a="pickMe">Spil alligevel med</button></p></section>` : vPick()]];
   else if (me.submitted) mineBox = [['mine', `<section class="card"><h2>✓ Dine bud er afleveret</h2><p class="lead">${esc(nm(me.slot))} · Du kan rette dem, indtil værten afslører vinene.</p><div class="row"><button data-a="edit">Ret mine bud</button><button data-a="unpick">Ikke dig? Skift navn</button></div></section>`]];
+  else if (!load('bs-brief-' + sess.code)) mineBox = [['mine', vBrief()]];
   else mineBox = vForm(me.slot);
   return [['host', hostBox], ...mineBox, ['status', status]];
+}
+
+// Ultrakort regel-brief, som hver deltager bekræfter én gang pr. smagning.
+function vBrief(){
+  return `<section class="card brief"><h2>Sådan spiller vi</h2><ul>
+  <li>Du byder på hver vin: land, region, appellation, druer, årgang og type.</li>
+  <li><b>Point pr. vin (maks. 24):</b> Land 2 · Region 3 · Appellation 5 · Dominerende drue 8 · Yderligere drue 2 · Årgang 2 (1 ved ±1 år) · Type 2</li>
+  <li><b>Type</b> er den officielle betegnelse på etiketten, som fortæller om kvalitet, modning eller sødme. For eksempel Riserva (Italien), Crianza eller Gran Reserva (Spanien), Spätlese eller Grosses Gewächs (Tyskland), Grand Cru (Frankrig), Tawny eller LBV (portvin) og Aszú (Tokaji). Listen viser kun de typer, der findes i det land, du har valgt. Har vinen ingen særlig betegnelse, kan du lade feltet stå tomt.</li>
+  <li>Kun rigtige svar giver point. Ingen halve point og ingen minuspoint.</li>
+  <li>Er appellationen også regionen, gives der kun point under region.</li>
+  <li>Kendte synonymer for druer godkendes.</li>
+  <li>Facit afsløres først, når alle har afleveret. Ved lige point deles sejren.</li></ul>
+  <p class="disclaimer">Quizmasteren kan på ingen måde holdes ansvarlig for tekniske problemer og fejlberegninger!</p>
+  <div class="row"><button data-a="unpick">Ikke dig? Skift navn</button><span class="spacer"></span><button class="primary" data-a="briefOk">Forstået</button></div></section>`;
 }
 
 function vPick(){
@@ -408,6 +423,7 @@ async function act(a, b){
     if (a === 'delete'){b.disabled = true; return deleteTasting(sess.code)}
     if (a === 'claimDel') return claim(true);
     if (a === 'fw') return party();
+    if (a === 'briefOk'){store('bs-brief-' + sess.code, 1); render(); return scrollTo(0, 0)}
   }catch(e){fail(e)}
 }
 
