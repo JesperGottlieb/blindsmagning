@@ -74,7 +74,10 @@ export function celebrate(title, sub = ''){
     cx.strokeStyle = '#c9a043'; cx.lineWidth = Math.max(1.5, H * .006); cx.strokeRect(-lw / 2 + 4, ly + 4, lw - 8, lh - 8);
     cx.fillStyle = '#5e0f27'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
     cx.font = `italic ${Math.round(H * .034)}px Georgia, serif`; cx.fillText('Cuvée', 0, ly + lh * .3);
-    cx.font = `700 ${Math.round(H * .06)}px Georgia, serif`; cx.fillText('BRUT', 0, ly + lh * .62);
+    // "Gottlieb" skaleres, så navnet altid kan være på etiketten
+    let fs = Math.round(H * .06); cx.font = `700 ${fs}px Georgia, serif`;
+    const tw = cx.measureText('Gottlieb').width; if (tw > lw * .82){fs = Math.floor(fs * lw * .82 / tw); cx.font = `700 ${fs}px Georgia, serif`}
+    cx.fillText('Gottlieb', 0, ly + lh * .62);
     cx.fillStyle = '#c9a043'; cx.fillRect(-lw * .18, ly + lh * .82, lw * .36, H * .004);
     // Proppen med ståltråd, så længe den sidder i
     if (!popped){
