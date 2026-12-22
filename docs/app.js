@@ -306,7 +306,7 @@ function vForm(slot){
       ${CATS.map((c, q) => `<button class="sumrow" data-a="goQ" data-w="${w}" data-q="${q}"><span>${c.k === 'type' ? 'Type' : c.l}</span><b class="${draft.wines[w][c.k] ? '' : 'empty'}">${draft.wines[w][c.k] ? esc(draft.wines[w][c.k]) : '–'}</b></button>`).join('')}</section>`).join('');
     return [['mine-top', `<h2>Dine bud, ${esc(nm(slot))}</h2>
       <div class="row" style="margin:14px 0 10px"><button class="primary big" data-a="submit">Aflevér alle bud →</button></div>
-      <p class="lead">Tjek dine svar herunder (hvilket for de fleste ikke er nødvendigt). Tryk på et svar for at rette det.</p>`],
+      <p class="lead">Tjek dine svar herunder. Tryk på et svar for at rette det.</p>`],
       ['sum', `<div class="grid">${wines}</div>`],
       ['mine-foot', `<p class="msg" id="formMsg"></p><div class="row"><button data-a="qBack">← Tilbage</button><span class="spacer"></span><button class="primary big" data-a="submit">Aflevér alle bud →</button></div>`]];
   }
