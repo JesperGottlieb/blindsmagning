@@ -7,6 +7,8 @@ const G = 420;                                   // tyngdekraft for raketter (px
 const SLIDE = 600, SHAKE = 1000;                 // ms: flasken glider op, flasken ryster
 const POP = SLIDE + SHAKE, SPRAY = 2600, SHOW = 6500, FINALE = POP + 5200;
 const MAXP = 3200;                               // loft over antal gnister, så ældre telefoner kan følge med
+// Faste prikker i korken (x, y, størrelse), så mønstret ikke flimrer
+const SPECKS = Array.from({length: 22}, (_, i) => [Math.sin(i * 12.9898) * .9, ((i * 0.618) % 1) * .95, .6 + (i % 3) * .35]);
 let stop = null;
 
 export function celebrate(title, sub = ''){
@@ -66,7 +68,8 @@ export function celebrate(title, sub = ''){
     // Guldfolie over halsen og skulderen
     const f = cx.createLinearGradient(-bw / 2, 0, bw / 2, 0);
     f.addColorStop(0, '#6e5112'); f.addColorStop(.38, '#f7dc8a'); f.addColorStop(.5, '#fff3c4'); f.addColorStop(.62, '#d7ad4a'); f.addColorStop(1, '#5c430d');
-    cx.save(); cx.clip(body); cx.fillStyle = f; cx.fillRect(-bw, -H, bw * 2, H * .3);
+    cx.save(); cx.clip(body); cx.fillStyle = f; cx.fillRect(-bw, -H + nw * .55, bw * 2, H * .3 - nw * .55);
+    cx.fillStyle = 'rgba(255,240,190,.6)'; cx.fillRect(-bw, -H + nw * .55, bw * 2, Math.max(1, nw * .04));
     cx.fillStyle = 'rgba(0,0,0,.25)'; cx.fillRect(-bw, -H * .71, bw * 2, H * .012); cx.restore();
     // Etiket med guldkant
     const lw = bw * .84, lh = H * .22, ly = -H * .44;
@@ -79,44 +82,35 @@ export function celebrate(title, sub = ''){
     const tw = cx.measureText('Gottlieb').width; if (tw > lw * .82){fs = Math.floor(fs * lw * .82 / tw); cx.font = `700 ${fs}px Georgia, serif`}
     cx.fillText('Gottlieb', 0, ly + lh * .62);
     cx.fillStyle = '#c9a043'; cx.fillRect(-lw * .18, ly + lh * .82, lw * .36, H * .004);
-    // Toppen af flasken. Før knaldet: guldfolie over proppen som en kuppel, ståltrådskurv (muselet)
-    // med en rund metalplade på toppen, ben ned langs kuplen og en snoet ring om flaskens læbe.
-    // Efter knaldet: åben flaskemunding og flænset folie.
-    const lw2 = Math.max(1.3, H * .0045);
+    // Toppen af flasken som på en rigtig champagneflaske: grøn glaslæbe over folien,
+    // korkens svampehoved stikker op, holdt af ståltråd med en sølvplade på toppen.
+    const glass = cx.createLinearGradient(-nw * .6, 0, nw * .6, 0);
+    glass.addColorStop(0, '#03120a'); glass.addColorStop(.3, '#1d5232'); glass.addColorStop(.42, '#5f9c74'); glass.addColorStop(.55, '#1a4a2d'); glass.addColorStop(1, '#020a05');
+    cx.fillStyle = glass;
+    cx.beginPath(); cx.roundRect(-nw * .5, -H + nw * .2, nw, nw * .37, 2); cx.fill();                 // hals op til læben
+    cx.beginPath(); cx.roundRect(-nw * .56, -H, nw * 1.12, nw * .26, nw * .08); cx.fill();            // læben
+    const steel = cx.createLinearGradient(-nw * .6, 0, nw * .6, 0);
+    steel.addColorStop(0, '#7d848a'); steel.addColorStop(.4, '#f5f7f9'); steel.addColorStop(.6, '#c9ced3'); steel.addColorStop(1, '#6f767c');
     if (!popped){
-      const dome = new Path2D();
-      dome.moveTo(-nw * .55, -H + nw * .28);
-      dome.lineTo(-nw * .56, -H - nw * .1);
-      dome.bezierCurveTo(-nw * .6, -H - nw * .75, -nw * .38, -H - nw * .98, 0, -H - nw * .98);
-      dome.bezierCurveTo(nw * .38, -H - nw * .98, nw * .6, -H - nw * .75, nw * .56, -H - nw * .1);
-      dome.lineTo(nw * .55, -H + nw * .28); dome.closePath();
-      const fd = cx.createLinearGradient(-nw * .6, 0, nw * .6, 0);
-      fd.addColorStop(0, '#6e5112'); fd.addColorStop(.35, '#f7dc8a'); fd.addColorStop(.48, '#fff3c4'); fd.addColorStop(.65, '#d7ad4a'); fd.addColorStop(1, '#5c430d');
-      cx.fillStyle = fd; cx.fill(dome);
-      cx.fillStyle = 'rgba(0,0,0,.18)'; cx.fillRect(-nw * .56, -H + nw * .2, nw * 1.12, nw * .08);   // læben under folien
-      // Kurvens ben
-      const steel = cx.createLinearGradient(-nw * .6, 0, nw * .6, 0);
-      steel.addColorStop(0, '#8b9298'); steel.addColorStop(.45, '#f4f6f8'); steel.addColorStop(1, '#7c8389');
-      cx.strokeStyle = steel; cx.lineWidth = lw2; cx.lineCap = 'round';
-      for (const k of [-1, 1]){
-        cx.beginPath(); cx.moveTo(k * nw * .28, -H - nw * .98);
-        cx.bezierCurveTo(k * nw * .56, -H - nw * .8, k * nw * .6, -H - nw * .3, k * nw * .5, -H + nw * .12); cx.stroke();
-      }
-      cx.beginPath(); cx.moveTo(0, -H - nw * .98); cx.lineTo(0, -H + nw * .12); cx.stroke();
-      // Ring om læben med snoet ende
-      cx.lineWidth = lw2 * 1.4; cx.beginPath(); cx.moveTo(-nw * .6, -H + nw * .14); cx.lineTo(nw * .6, -H + nw * .14); cx.stroke();
-      cx.lineWidth = lw2; cx.beginPath(); cx.ellipse(nw * .66, -H + nw * .22, nw * .08, nw * .12, .4, 0, 7); cx.stroke();
-      // Metalpladen på toppen
-      cx.fillStyle = steel; cx.beginPath(); cx.ellipse(0, -H - nw * .98, nw * .34, nw * .09, 0, 0, 7); cx.fill();
-      cx.fillStyle = '#c9a043'; cx.beginPath(); cx.ellipse(0, -H - nw * 1.0, nw * .2, nw * .05, 0, 0, 7); cx.fill();
+      // Korken
+      const ck = cx.createLinearGradient(-nw * .45, 0, nw * .45, 0);
+      ck.addColorStop(0, '#8a6638'); ck.addColorStop(.4, '#d8bd8c'); ck.addColorStop(.6, '#c6a571'); ck.addColorStop(1, '#7a5a30');
+      cx.fillStyle = ck; cx.beginPath();
+      cx.moveTo(-nw * .4, -H + 1); cx.lineTo(-nw * .43, -H - nw * .62);
+      cx.quadraticCurveTo(-nw * .44, -H - nw * .78, -nw * .3, -H - nw * .78); cx.lineTo(nw * .3, -H - nw * .78);
+      cx.quadraticCurveTo(nw * .44, -H - nw * .78, nw * .43, -H - nw * .62); cx.lineTo(nw * .4, -H + 1); cx.closePath(); cx.fill();
+      cx.fillStyle = 'rgba(70,45,20,.32)';
+      for (const [x, y, r] of SPECKS) {cx.beginPath(); cx.arc(x * nw * .38, -H - y * nw * .7, r * nw * .02, 0, 7); cx.fill()}
+      // Ståltråd: ring om læben og ben op til pladen
+      cx.strokeStyle = steel; cx.lineWidth = Math.max(1.2, nw * .045); cx.lineCap = 'round';
+      cx.beginPath(); cx.moveTo(-nw * .57, -H + nw * .13); cx.lineTo(nw * .57, -H + nw * .13); cx.stroke();
+      for (const k of [-1, 1]){cx.beginPath(); cx.moveTo(k * nw * .3, -H - nw * .82); cx.lineTo(k * nw * .46, -H + nw * .13); cx.stroke()}
+      cx.beginPath(); cx.moveTo(-nw * .05, -H - nw * .82); cx.lineTo(-nw * .1, -H + nw * .13); cx.stroke();
+      cx.beginPath(); cx.moveTo(-nw * .1, -H + nw * .13); cx.lineTo(-nw * .16, -H + nw * .32); cx.stroke();    // den snoede ende
+      // Sølvpladen på toppen
+      cx.fillStyle = steel; cx.beginPath(); cx.roundRect(-nw * .42, -H - nw * .9, nw * .84, nw * .14, nw * .05); cx.fill();
     } else {
-      // Glasset over den flænsede folie, med læbe og åben munding
-      cx.fillStyle = '#1a4d2c'; cx.fillRect(-nw / 2, -H, nw, nw * .4);
-      cx.fillStyle = '#123d22'; cx.fillRect(-nw * .56, -H, nw * 1.12, nw * .2);
-      cx.fillStyle = '#020a05'; cx.beginPath(); cx.ellipse(0, -H, nw * .36, nw * .08, 0, 0, 7); cx.fill();
-      cx.fillStyle = f; cx.beginPath(); cx.moveTo(-nw / 2, -H + nw * .6);
-      for (let i = 0; i <= 8; i++) cx.lineTo(-nw / 2 + nw * i / 8, -H + nw * (i % 2 ? .32 : .46));
-      cx.lineTo(nw / 2, -H + nw * .6); cx.closePath(); cx.fill();
+      cx.fillStyle = '#010804'; cx.beginPath(); cx.ellipse(0, -H + 1, nw * .36, nw * .07, 0, 0, 7); cx.fill();   // åben munding
     }
     cx.restore();
   }
