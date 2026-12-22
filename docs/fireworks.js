@@ -86,23 +86,30 @@ export function celebrate(title, sub = ''){
     const steel = cx.createLinearGradient(-nw * .6, 0, nw * .6, 0);
     steel.addColorStop(0, '#7d848a'); steel.addColorStop(.4, '#f5f7f9'); steel.addColorStop(.6, '#c9ced3'); steel.addColorStop(1, '#6f767c');
     if (!popped){
-      // Korken
-      const ck = cx.createLinearGradient(-nw * .45, 0, nw * .45, 0);
-      ck.addColorStop(0, '#8a6638'); ck.addColorStop(.4, '#d8bd8c'); ck.addColorStop(.6, '#c6a571'); ck.addColorStop(1, '#7a5a30');
+      // Korken: svampeformet. Smal, hvor den går ned i flasken, buler ud over læben og har en rund top.
+      const c = nw, ck = cx.createLinearGradient(-c * .55, 0, c * .55, 0);
+      ck.addColorStop(0, '#7f5c32'); ck.addColorStop(.38, '#d8bd8c'); ck.addColorStop(.6, '#c6a571'); ck.addColorStop(1, '#6f5029');
       cx.fillStyle = ck; cx.beginPath();
-      cx.moveTo(-nw * .4, -H + 1); cx.lineTo(-nw * .43, -H - nw * .62);
-      cx.quadraticCurveTo(-nw * .44, -H - nw * .78, -nw * .3, -H - nw * .78); cx.lineTo(nw * .3, -H - nw * .78);
-      cx.quadraticCurveTo(nw * .44, -H - nw * .78, nw * .43, -H - nw * .62); cx.lineTo(nw * .4, -H + 1); cx.closePath(); cx.fill();
+      cx.moveTo(-c * .36, -H + 1);
+      cx.bezierCurveTo(-c * .62, -H - c * .08, -c * .64, -H - c * .4, -c * .56, -H - c * .6);
+      cx.bezierCurveTo(-c * .48, -H - c * .8, -c * .28, -H - c * .88, 0, -H - c * .88);
+      cx.bezierCurveTo(c * .28, -H - c * .88, c * .48, -H - c * .8, c * .56, -H - c * .6);
+      cx.bezierCurveTo(c * .64, -H - c * .4, c * .62, -H - c * .08, c * .36, -H + 1);
+      cx.closePath(); cx.fill();
       cx.fillStyle = 'rgba(70,45,20,.32)';
-      for (const [x, y, r] of SPECKS) {cx.beginPath(); cx.arc(x * nw * .38, -H - y * nw * .7, r * nw * .02, 0, 7); cx.fill()}
-      // Ståltråd: ring om læben og ben op til pladen
-      cx.strokeStyle = steel; cx.lineWidth = Math.max(1.2, nw * .045); cx.lineCap = 'round';
-      cx.beginPath(); cx.moveTo(-nw * .57, -H + nw * .13); cx.lineTo(nw * .57, -H + nw * .13); cx.stroke();
-      for (const k of [-1, 1]){cx.beginPath(); cx.moveTo(k * nw * .3, -H - nw * .82); cx.lineTo(k * nw * .46, -H + nw * .13); cx.stroke()}
-      cx.beginPath(); cx.moveTo(-nw * .05, -H - nw * .82); cx.lineTo(-nw * .1, -H + nw * .13); cx.stroke();
-      cx.beginPath(); cx.moveTo(-nw * .1, -H + nw * .13); cx.lineTo(-nw * .16, -H + nw * .32); cx.stroke();    // den snoede ende
-      // Sølvpladen på toppen
-      cx.fillStyle = steel; cx.beginPath(); cx.roundRect(-nw * .42, -H - nw * .9, nw * .84, nw * .14, nw * .05); cx.fill();
+      for (const [x, y, r] of SPECKS) {cx.beginPath(); cx.arc(x * c * .4, -H - (.08 + y * .7) * c, r * c * .02, 0, 7); cx.fill()}
+      // Ståltråd: ring om læben og ben, der følger korkens bule op til pladen
+      cx.strokeStyle = steel; cx.lineWidth = Math.max(1.2, c * .045); cx.lineCap = 'round';
+      cx.beginPath(); cx.moveTo(-c * .52, -H + c * .1); cx.lineTo(c * .52, -H + c * .1); cx.stroke();
+      for (const k of [-1, 1]){
+        cx.beginPath(); cx.moveTo(k * c * .2, -H - c * .88);
+        cx.quadraticCurveTo(k * c * .56, -H - c * .8, k * c * .6, -H - c * .45);
+        cx.quadraticCurveTo(k * c * .6, -H - c * .12, k * c * .42, -H + c * .1); cx.stroke();
+      }
+      cx.beginPath(); cx.moveTo(-c * .04, -H - c * .88); cx.lineTo(-c * .07, -H + c * .1); cx.stroke();
+      cx.beginPath(); cx.moveTo(-c * .07, -H + c * .1); cx.lineTo(-c * .13, -H + c * .3); cx.stroke();    // den snoede ende
+      // Sølvpladen midt på toppen
+      cx.fillStyle = steel; cx.beginPath(); cx.roundRect(-c * .26, -H - c * .94, c * .52, c * .11, c * .04); cx.fill();
     } else {
       cx.fillStyle = '#6e5112'; cx.fillRect(-nw * .52, -H - 2, nw * 1.04, 5);           // flænset folie
     }
