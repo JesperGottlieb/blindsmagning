@@ -119,7 +119,7 @@ export function celebrate(title, sub = ''){
     if (firing || rockets.length || parts.length || cork || !popped) raf = requestAnimationFrame(frame);
   };
 
-  const close = () => {cancelAnimationFrame(raf); clearTimeout(timer); removeEventListener('resize', size); box.remove(); stop = null};
+  const close = () => {cancelAnimationFrame(raf); clearTimeout(timer); removeEventListener('resize', size); box.remove(); if (stop === close) stop = null};
   stop = close;
   box.addEventListener('click', close);
   if (!reduce) raf = requestAnimationFrame(frame);

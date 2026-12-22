@@ -1,6 +1,7 @@
 import CONFIG from './config.js';
 import {CATS, esc, TYPES, SWEET, field, autoLevel, lvlPts} from './data.js';
 import {celebrate} from './fireworks.js';
+import {pour} from './pour.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/13.4.0/';
 const $ = id => document.getElementById(id);
@@ -78,7 +79,8 @@ function home(msg = ''){
       <label>Værtskode<input id="claimPin" inputmode="numeric" autocomplete="off"></label></div>
       <div class="row"><button data-a="claim">Bliv vært</button><button class="danger" data-a="claimDel">Slet smagningen</button></div>
       <p class="msg" id="claimMsg"></p>
-    </details></section></div>`;
+    </details></section></div>
+  <p class="credit">Built by Gottlieb Vibefactory</p>`;
 }
 
 async function join(code){
@@ -162,6 +164,7 @@ async function create(){
 function openTasting(code){
   subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null; bidsReady = false; T = null; players = []; bids = [];
   draft = load(`bs-draft-${code}-${uid}`);
+  ui.page = load(`bs-page-${code}`) || 0;
   subs.push(F.onSnapshot(F.doc(db, 'tastings', code), {includeMetadataChanges: true}, snap => {
     if (!snap.exists()){store('bs-session', null); sess = null; return home('Smagningen er afsluttet.')}
     T = snap.data();
@@ -285,15 +288,23 @@ function ensureDraft(){
 }
 function saveDraft(){store(`bs-draft-${sess.code}-${uid}`, draft)}
 
+// Budskemaet viser én vin ad gangen. ui.page er den vin, man står på.
 function vForm(slot){
   ensureDraft();
-  const wines = Array.from({length: W()}, (_, w) => [`wine-${w}`, `<section class="card wine"><h3>Vin ${w + 1}</h3>
-    <div class="fields">${CATS.map(c => field(c, draft.wines[w], 'me', w, oo(w))).join('')}</div></section>`]);
+  const w = ui.page = Math.min(Math.max(0, ui.page || 0), W() - 1), last = w === W() - 1;
+  const steps = Array.from({length: W()}, (_, i) => `<button class="step ${i === w ? 'on' : ''} ${Object.values(draft.wines[i] || {}).some(Boolean) ? 'has' : ''}" data-a="page" data-w="${i}" ${i === w ? 'aria-current="step"' : ''}>Vin ${i + 1}</button>`).join('');
   return [['mine-top', `<h2>Dine bud, ${esc(nm(slot))}</h2>
-  <p class="lead">Udfyld et bud for hver vin, mens I smager. Dine valg gemmes på telefonen. Tryk “Aflevér alle bud”, når du er færdig.</p>`],
-  ...wines,
+  <p class="lead">Udfyld dit bud på vinen, mens I smager. Dine valg gemmes på telefonen.</p>
+  <nav class="steps" aria-label="Vine">${steps}</nav>`],
+  [`wine-${w}`, `<section class="card wine"><h3>Vin ${w + 1} af ${W()}</h3>
+    <div class="fields">${CATS.map(c => field(c, draft.wines[w], 'me', w, oo(w))).join('')}</div></section>`],
   ['mine-foot', `<p class="msg" id="formMsg"></p>
-  <div class="row"><button data-a="unpick">Ikke dig? Skift navn</button><span class="spacer"></span><button class="primary" data-a="submit">Aflevér alle bud →</button></div>`]];
+  <div class="row">${w > 0 ? `<button data-a="prevW">← Forrige vin</button>` : `<button data-a="unpick">Ikke dig? Skift navn</button>`}<span class="spacer"></span>
+  ${last ? `<button class="primary" data-a="submit">Aflevér alle bud →</button>` : `<button class="primary" data-a="nextW">Næste vin →</button>`}</div>`]];
+}
+function goPage(w, anim){
+  ui.page = w; store(`bs-page-${sess.code}`, w); render(); scrollTo(0, 0);
+  if (anim) pour(`Vin ${w + 1}`);
 }
 
 // ---------- Point ----------
@@ -423,6 +434,9 @@ async function act(a, b){
     if (a === 'delete'){b.disabled = true; return deleteTasting(sess.code)}
     if (a === 'claimDel') return claim(true);
     if (a === 'fw') return party();
+    if (a === 'nextW') return goPage(ui.page + 1, true);
+    if (a === 'prevW') return goPage(ui.page - 1);
+    if (a === 'page') return goPage(+b.dataset.w);
     if (a === 'briefOk'){store('bs-brief-' + sess.code, 1); render(); return scrollTo(0, 0)}
   }catch(e){fail(e)}
 }

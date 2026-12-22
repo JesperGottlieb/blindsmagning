@@ -45,3 +45,14 @@ input.bigcode{font-size:24px}
 @media (prefers-reduced-motion: reduce){.fw,.fwt{animation:none}}
 .brief ul{margin:8px 0 14px;padding-left:20px;display:grid;gap:8px;line-height:1.45}
 .brief .disclaimer{font-style:italic;font-weight:600;color:var(--wine2);margin:0 0 14px}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 4px}
+.steps .step{min-height:36px;padding:6px 14px;border-radius:999px;font-size:14px}
+.steps .step.has{border-color:var(--acc)}
+.steps .step.on{background:var(--wine2);border-color:var(--wine2);color:light-dark(#fff,#1a0710);font-weight:600}
+.credit{text-align:center;font-size:12px;letter-spacing:.06em;opacity:.55;margin:28px 0 0}
+/* Skænke-animation mellem vinene */
+.pour{position:fixed;inset:0;z-index:100;background:#5e0f27;cursor:pointer;display:grid;justify-items:center;align-content:start;padding-top:9vh;animation:fwin .25s ease-out;transition:opacity .35s}
+.pour.out{opacity:0}
+.pour canvas{position:absolute;inset:0;width:100%;height:100%}
+.pourt{position:relative;font-family:"DM Serif Display",Georgia,serif;font-size:clamp(48px,14vw,96px);line-height:1;color:#fff;margin:0}
+.pour small{position:absolute;bottom:22px;left:0;right:0;text-align:center;color:#fff;opacity:.55}
