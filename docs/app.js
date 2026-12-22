@@ -222,7 +222,11 @@ function party(){
   if (win.includes(me)){
     const others = win.filter(s => s !== me);
     celebrate('Din gane er for vild!', others.length ? `Du deler sejren med ${names(others)} · ${top} point` : `Du vandt med ${top} point`);
-  } else celebrate(`${names(win)} – din gane er for vild!`, `${win.length > 1 ? 'Delt sejr' : 'Vinder'} med ${top} point`);
+  } else {
+    const sub = `${win.length > 1 ? 'Delt sejr' : 'Vinder'} med ${top} point`;
+    if (me == null) celebrate(`${names(win)} – din gane er for vild!`, sub); // værten spiller ikke med
+    else celebrate(`Du er knivskarp, men ${names(win)} ${win.length > 1 ? 'er de fødte sommelierer' : 'er den fødte sommelier'}!`, sub);
+  }
 }
 
 function slotDone(i){return players.some(p => p.slot === i && p.submitted)}
