@@ -164,7 +164,7 @@ async function create(){
 function openTasting(code){
   subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null; bidsReady = false; T = null; players = []; bids = [];
   draft = load(`bs-draft-${code}-${uid}`);
-  ui.page = load(`bs-page-${code}`) || 0;
+  ui.step = load(`bs-step-${code}`) || {w: 0, q: 0, sum: false};
   subs.push(F.onSnapshot(F.doc(db, 'tastings', code), {includeMetadataChanges: true}, snap => {
     if (!snap.exists()){store('bs-session', null); sess = null; return home('Smagningen er afsluttet.')}
     T = snap.data();
@@ -288,24 +288,65 @@ function ensureDraft(){
 }
 function saveDraft(){store(`bs-draft-${sess.code}-${uid}`, draft)}
 
-// Budskemaet viser én vin ad gangen. ui.page er den vin, man står på.
+// Budskemaet stiller ét spørgsmål ad gangen: vin for vin, i rækkefølgen land, region, appellation,
+// drue, yderligere drue, årgang og type. Til sidst kommer en oversigt, hvor man kan rette og aflevere.
+// ui.step = {w: vin, q: spørgsmål, sum: oversigten vises, back: rettet fra oversigten}
+const QS = {land: 'Hvilket land?', region: 'Hvilken region?', app: 'Hvilken appellation?', drue: 'Hvilken drue dominerer?',
+  drue2: 'Er der en drue mere?', aar: 'Hvilken årgang?', type: 'Hvilken type?'};
+const QHINT = {app: 'Skriv appellationen. Er appellationen også regionen, kan du lade feltet stå tomt.', drue2: 'Lad feltet stå tomt, hvis du kun gætter på én drue.',
+  type: 'Den officielle betegnelse på etiketten, fx Riserva, Crianza, Spätlese eller Grand Cru. Lad feltet stå tomt, hvis vinen ingen særlig betegnelse har.'};
+// Region og type kræver et land: uden land springes de over.
+const skipQ = (w, q) => !draft.wines[w]?.land && (CATS[q].k === 'region' || CATS[q].k === 'type');
 function vForm(slot){
   ensureDraft();
-  const w = ui.page = Math.min(Math.max(0, ui.page || 0), W() - 1), last = w === W() - 1;
-  const steps = Array.from({length: W()}, (_, i) => `<button class="step ${i === w ? 'on' : ''} ${Object.values(draft.wines[i] || {}).some(Boolean) ? 'has' : ''}" data-a="page" data-w="${i}" ${i === w ? 'aria-current="step"' : ''}>Vin ${i + 1}</button>`).join('');
-  return [['mine-top', `<h2>Dine bud, ${esc(nm(slot))}</h2>
-  <p class="lead">Udfyld dit bud på vinen, mens I smager. Dine valg gemmes på telefonen.</p>
-  <nav class="steps" aria-label="Vine">${steps}</nav>`],
-  [`wine-${w}`, `<section class="card wine"><h3>Vin ${w + 1} af ${W()}</h3>
-    <div class="fields">${CATS.map(c => field(c, draft.wines[w], 'me', w, oo(w))).join('')}</div></section>`],
-  ['mine-foot', `<p class="msg" id="formMsg"></p>
-  <div class="row">${w > 0 ? `<button data-a="prevW">← Forrige vin</button>` : `<button data-a="unpick">Ikke dig? Skift navn</button>`}<span class="spacer"></span>
-  ${last ? `<button class="primary" data-a="submit">Aflevér alle bud →</button>` : `<button class="primary" data-a="nextW">Næste vin →</button>`}</div>`]];
+  const st = ui.step, nq = CATS.length;
+  st.w = Math.min(Math.max(0, st.w | 0), W() - 1); st.q = Math.min(Math.max(0, st.q | 0), nq - 1);
+  if (st.sum){
+    const wines = Array.from({length: W()}, (_, w) => `<section class="card sum"><h3>Vin ${w + 1}</h3>
+      ${CATS.map((c, q) => `<button class="sumrow" data-a="goQ" data-w="${w}" data-q="${q}"><span>${c.k === 'type' ? 'Type' : c.l}</span><b class="${draft.wines[w][c.k] ? '' : 'empty'}">${draft.wines[w][c.k] ? esc(draft.wines[w][c.k]) : '–'}</b></button>`).join('')}</section>`).join('');
+    return [['mine-top', `<h2>Dine bud, ${esc(nm(slot))}</h2><p class="lead">Tjek dine svar. Tryk på et svar for at rette det.</p>`],
+      ['sum', `<div class="grid">${wines}</div>`],
+      ['mine-foot', `<p class="msg" id="formMsg"></p><div class="row"><button data-a="qBack">← Tilbage</button><span class="spacer"></span><button class="primary big" data-a="submit">Aflevér alle bud →</button></div>`]];
+  }
+  const {w, q} = st, c = CATS[q], has = !!draft.wines[w][c.k];
+  const first = w === 0 && q === 0;
+  return [['mine-top', `<p class="qpos">Vin ${w + 1} af ${W()} · spørgsmål ${q + 1} af ${nq}</p>
+    <div class="qbar" aria-hidden="true"><i style="width:${(w * nq + q + 1) / (W() * nq) * 100}%"></i></div>`],
+    [`q-${w}-${q}`, `<section class="card qcard"><h2>${QS[c.k]}</h2>${QHINT[c.k] ? `<p class="note">${QHINT[c.k]}</p>` : ''}
+      <div class="qfield">${field({...c, l: '', h: ''}, draft.wines[w], 'me', w, oo(w))}</div></section>`],
+    ['mine-foot', `<div class="row">${first ? `<button data-a="unpick">Ikke dig? Skift navn</button>` : `<button data-a="qBack">← Tilbage</button>`}<span class="spacer"></span>
+      <button class="primary big" id="qNext" data-a="qNext">${st.back ? 'Gem og se oversigten' : has ? 'Næste →' : 'Spring over →'}</button></div>`]];
 }
-function goPage(w, anim){
-  ui.page = w; store(`bs-page-${sess.code}`, w); render(); scrollTo(0, 0);
-  if (anim) pour(`Vin ${w + 1}`);
+function goStep(st, anim){
+  ui.step = st; store(`bs-step-${sess.code}`, st); render(); scrollTo(0, 0);
+  if (anim) pour(`Vin ${st.w + 1}`);
 }
+function qNext(){
+  const {w, q} = ui.step, nq = CATS.length;
+  if (ui.step.back) return goStep({w, q, sum: true});
+  let nw = w, n = q + 1;
+  while (true){
+    if (n >= nq){nw++; n = 0}
+    if (nw >= W()) return goStep({w, q, sum: true});
+    if (!skipQ(nw, n)) break;
+    n++;
+  }
+  goStep({w: nw, q: n}, nw !== w);
+}
+function qBack(){
+  const {w, q, sum} = ui.step, nq = CATS.length;
+  if (sum) return goStep({w: W() - 1, q: nq - 1, sum: false, ...(skipQ(W() - 1, nq - 1) ? {q: nq - 2} : {})});
+  let nw = w, n = q - 1;
+  while (true){
+    if (n < 0){nw--; n = nq - 1}
+    if (nw < 0) return;
+    if (!skipQ(nw, n)) break;
+    n--;
+  }
+  goStep({w: nw, q: n});
+}
+// Knappen skifter mellem "Spring over" og "Næste", når man svarer.
+function nextLabel(){const b = $('qNext'); if (b && !ui.step.back){const c = CATS[ui.step.q]; b.textContent = draft?.wines?.[ui.step.w]?.[c.k] ? 'Næste →' : 'Spring over →'}}
 
 // ---------- Point ----------
 function bidOf(slot){
@@ -417,7 +458,7 @@ async function act(a, b){
       await F.setDoc(tRef('players', uid), {slot: me.slot, submitted: true});
       return scrollTo(0, 0);
     }
-    if (a === 'edit') return F.setDoc(tRef('players', uid), {slot: mine().slot, submitted: false});
+    if (a === 'edit'){ui.step = {w: 0, q: 0, sum: true}; store(`bs-step-${sess.code}`, ui.step); return F.setDoc(tRef('players', uid), {slot: mine().slot, submitted: false})}
     if (a === 'revealAsk'){ui.revealConfirm = true; return render()}
     if (a === 'revealNo'){ui.revealConfirm = false; return render()}
     if (a === 'reveal'){ui.revealConfirm = false; openOther.clear(); await F.updateDoc(tRef(), {phase: 'reveal', cur: 0}); return scrollTo(0, 0)}
@@ -435,9 +476,9 @@ async function act(a, b){
     if (a === 'delete'){b.disabled = true; return deleteTasting(sess.code)}
     if (a === 'claimDel') return claim(true);
     if (a === 'fw') return party();
-    if (a === 'nextW') return goPage(ui.page + 1, true);
-    if (a === 'prevW') return goPage(ui.page - 1);
-    if (a === 'page') return goPage(+b.dataset.w);
+    if (a === 'qNext') return qNext();
+    if (a === 'qBack') return qBack();
+    if (a === 'goQ') return goStep({w: +b.dataset.w, q: +b.dataset.q, back: true});
     if (a === 'briefOk'){store('bs-brief-' + sess.code, 1); render(); return scrollTo(0, 0)}
   }catch(e){fail(e)}
 }
@@ -474,7 +515,7 @@ app.addEventListener('input', e => {
   if ('sn' in t.dataset){setup.names[+t.dataset.sn] = t.value; return}
   if (t.tagName !== 'INPUT') return;
   const f = fieldIds(t); if (!f) return;
-  setField(f.p, f.w, f.k, t.value).catch(fail);
+  setField(f.p, f.w, f.k, t.value).then(nextLabel).catch(fail);
 });
 // Et valg i en drop-down aflæses bare. Drop-downen selv tegnes ikke om (så den ikke springer op igen);
 // kun felter, der afhænger af valget, opdateres: region og type, når landet skifter, og "Andet"-tekstfeltet.
@@ -501,7 +542,7 @@ app.addEventListener('change', e => {
     if (other) $(`f-${f.w}-${f.p}-${f.k}-o`)?.focus();
   }
   t.blur?.();
-  setField(f.p, f.w, f.k, v).catch(fail);
+  setField(f.p, f.w, f.k, v).then(nextLabel).catch(fail);
 });
 
 init().catch(e => {app.innerHTML = `<section class="card"><h2>Siden kunne ikke starte</h2><p class="lead">${esc(e.message)}</p></section>`});

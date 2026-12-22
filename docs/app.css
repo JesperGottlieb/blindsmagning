@@ -63,3 +63,18 @@ input.bigcode{font-size:24px}
 .rule small{display:block;font-size:13px;opacity:.75;white-space:nowrap;margin-top:2px}
 .fwt{text-shadow:0 2px 0 rgba(40,6,18,.9),0 0 18px rgba(20,4,10,.95),0 4px 40px rgba(0,0,0,.7)}
 .fws,.fwmsg small{text-shadow:0 1px 2px #000,0 0 12px rgba(0,0,0,.9)}
+/* Ét spørgsmål ad gangen */
+.qpos{margin:4px 0 8px;font-weight:600;opacity:.8}
+.qbar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-bottom:6px}
+.qbar i{display:block;height:100%;background:var(--wine2);transition:width .3s}
+.qcard h2{font-size:clamp(30px,8vw,42px);margin:0 0 8px}
+.qcard .note{margin:0 0 12px}
+.qfield label{display:block;font-size:0}
+.qfield select,.qfield input{font-size:19px;min-height:56px;width:100%;margin-top:6px}
+button.big{min-height:56px;padding:12px 22px;font-size:18px}
+.sum h3{margin-bottom:6px}
+.sumrow{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 2px;min-height:44px}
+.sumrow span{opacity:.75}
+.sumrow b{text-align:right}
+.sumrow b.empty{opacity:.4;font-weight:400}
+@media(max-width:600px){button.big{flex:1 1 100%;order:-1}}
