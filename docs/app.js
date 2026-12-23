@@ -13,8 +13,10 @@ let F, db, uid;                 // Firestore-modul, database og min bruger-id
 let sess = load('bs-session');  // {code}
 let T = null;                   // smagningens dokument
 let players = [];               // [{id, slot, submitted}]
-let bids = [];                  // [{id, slot, wines, at}] (kun efter afsløring)
-let subs = [], bidSub = null, bidsReady = false;
+let bids = [];                  // [{id, slot, wines, at}] (kun værten, efter budrunden)
+let G = {key: {}, hit: {}};     // værtens facit og rettelser (kun værten kan læse dem)
+let R = null;                   // mine egne resultater for de viste vine (deltagere)
+let subs = [], after = [];      // lyttere; after = dem, der først startes efter budrunden
 let setup = null;               // værtens opsætning før oprettelse
 let draft = null;               // mit bud: {wines:[{...}]}
 const openOther = new Set();
@@ -63,7 +65,7 @@ function fail(e){
 
 // ---------- Forside ----------
 function home(msg = ''){
-  T = null; subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null;
+  T = null; subs.forEach(u => u()); subs = []; stopAfter();
   $('badge').hidden = true;
   app.innerHTML = `<div class="home">
   <section class="card"><h2>Deltag i en smagning</h2>
@@ -109,18 +111,20 @@ async function claim(andDelete = false){
 }
 
 // Sletter smagningen med alt indhold. Buddene slettes ud fra listen over deltagere,
-// for værten må ikke kunne læse buddene, før vinene er afsløret.
+// for værten må ikke kunne læse buddene, før budrunden er lukket.
 async function deleteTasting(code){
   const ref = (...p) => F.doc(db, 'tastings', code, ...p);
   const ps = await F.getDocs(F.collection(db, 'tastings', code, 'players')).catch(() => null);
   for (const d of ps?.docs || []){
     await F.deleteDoc(ref('bids', d.id)).catch(() => {});
+    await F.deleteDoc(ref('results', d.id)).catch(() => {});
     await F.deleteDoc(d.ref).catch(() => {});
   }
   await F.deleteDoc(ref('bids', uid)).catch(() => {});
   await F.deleteDoc(ref('claims', uid)).catch(() => {});
+  await F.deleteDoc(ref('private', 'grade')).catch(() => {});
   await F.deleteDoc(ref('private', 'host')).catch(() => {});
-  subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null;
+  subs.forEach(u => u()); subs = []; stopAfter();
   await F.deleteDoc(ref());
   store('bs-session', null); store(`bs-draft-${code}-${uid}`, null); store('bs-pin-' + code, null);
   sess = null; ui.delConfirm = false;
@@ -148,7 +152,7 @@ async function create(){
   for (let tries = 0; tries < 5; tries++){
     const code = Array.from({length: 6}, () => CODE_AL[Math.floor(Math.random() * CODE_AL.length)]).join('');
     try{
-      await F.setDoc(F.doc(db, 'tastings', code), {hostUid: uid, names, wines: s.wines, phase: 'bidding', cur: 0, key: {}, hit: {}, createdAt: F.serverTimestamp()});
+      await F.setDoc(F.doc(db, 'tastings', code), {hostUid: uid, names, wines: s.wines, phase: 'bidding', shown: 0, createdAt: F.serverTimestamp()});
     }catch(e){continue}
     sess = {code}; store('bs-session', sess);
     await F.setDoc(tRef('private', 'host'), {pin});
@@ -162,7 +166,7 @@ async function create(){
 
 // ---------- Åbn smagning ----------
 function openTasting(code){
-  T = null; players = []; bids = []; ui.conn = 'wait';
+  T = null; players = []; bids = []; G = {key: {}, hit: {}}; R = null; ui.conn = 'wait'; ui.gw = null;
   draft = load(`bs-draft-${code}-${uid}`);
   ui.step = load(`bs-step-${code}`) || {w: 0, q: 0, sum: false};
   listen(code);
@@ -171,7 +175,7 @@ function openTasting(code){
 
 // Lyt til smagningen. Kaldes igen, når telefonen vågner eller får net igen, så den altid henter det nyeste.
 function listen(code){
-  subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null; bidsReady = false;
+  subs.forEach(u => u()); subs = []; stopAfter();
   subs.push(F.onSnapshot(F.doc(db, 'tastings', code), {includeMetadataChanges: true}, snap => {
     // Kun databasens eget svar tæller. Et svar fra telefonens hukommelse (uden forbindelse) betyder ikke,
     // at smagningen er slettet: så venter vi på forbindelsen.
@@ -182,19 +186,25 @@ function listen(code){
     }
     ui.conn = offline ? 'offline' : 'ok';
     T = snap.data();
-    // Buddene kan først læses, når databasen har registreret afsløringen (ikke kun lokalt).
-    if (T.phase !== 'bidding' && !bidSub && !snap.metadata.hasPendingWrites) watchBids(code);
-    if (T.phase === 'bidding' && bidSub){bidSub(); bidSub = null; bids = []; bidsReady = false}
+    // Bud og resultater kan først læses, når databasen har registreret, at budrunden er lukket (ikke kun lokalt).
+    if (T.phase !== 'bidding' && !after.length && !snap.metadata.hasPendingWrites) watchAfter(code);
+    if (T.phase === 'bidding' && after.length){stopAfter(); bids = []; R = null}
     render();
   }, e => {console.warn(e); ui.conn = 'error'; render()}));
   subs.push(F.onSnapshot(F.collection(db, 'tastings', code, 'players'), q => {players = q.docs.map(d => ({id: d.id, ...d.data()})); render()}, fail));
   if (isHost() || load('bs-pin-' + code)) ui.pin = load('bs-pin-' + code) || '';
 }
 
-function watchBids(code, tries = 0){
-  bidSub = F.onSnapshot(F.collection(db, 'tastings', code, 'bids'),
-    q => {bids = q.docs.map(d => ({id: d.id, ...d.data()})); bidsReady = true; render()},
-    e => {bidSub = null; if (tries < 10 && T?.phase !== 'bidding') setTimeout(() => {if (!bidSub && sess?.code === code) watchBids(code, tries + 1)}, 800)});
+// Efter budrunden: værten henter alle bud og sit facit. En deltager henter kun sine egne resultater,
+// som værten sender, efterhånden som vinene vises.
+function stopAfter(){after.forEach(u => u()); after = []}
+function watchAfter(code, tries = 0){
+  const retry = e => {console.warn(e); stopAfter(); if (tries < 10 && T?.phase !== 'bidding') setTimeout(() => {if (!after.length && sess?.code === code) watchAfter(code, tries + 1)}, 800)};
+  const d = (...p) => F.doc(db, 'tastings', code, ...p);
+  if (isHost()){
+    after.push(F.onSnapshot(F.collection(db, 'tastings', code, 'bids'), q => {bids = q.docs.map(x => ({id: x.id, ...x.data()})); render()}, retry));
+    after.push(F.onSnapshot(d('private', 'grade'), x => {G = {key: {}, hit: {}, ...x.data()}; render()}, retry));
+  } else after.push(F.onSnapshot(d('results', uid), x => {R = x.data() || null; render()}, retry));
 }
 
 // ---------- Visning ----------
@@ -238,10 +248,10 @@ function render(){
   // Blokken findes altid (tom, når alt er i orden), så et skift i forbindelsen ikke tegner hele siden om.
   const banner = [['conn', ui.conn === 'offline' || ui.conn === 'error'
     ? `<p class="connbar" role="status">Ingen forbindelse – prøver igen … <button data-a="retry">Prøv nu</button></p>` : '']];
-  paint([...banner, ...(T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal()), ['tools', vTools()]]);
+  paint([...banner, ...(T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? (isHost() ? vGrade() : vWait()) : vFinal()), ['tools', vTools()]]);
   // Fyrværkeri én gang, når slutstillingen vises (og igen, hvis værten går tilbage og frem).
   if (T.phase !== 'final') ui.fw = null;
-  else if (bidsReady && ui.fw !== sess.code){ui.fw = sess.code; party()}
+  else if (T.board && ui.fw !== sess.code){ui.fw = sess.code; party()}
 }
 
 // Vinderne er alle med flest point i alt.
@@ -275,13 +285,14 @@ function vBidding(){
       <p class="note">Din værtskode: ${ui.showPin ? `<span class="pin">${esc(ui.pin || '…')}</span>` : `<button data-a="showPin">Vis</button>`} Brug den, hvis du skal styre smagningen fra en anden telefon.</p>
     </div></div>
     <div class="row"><span class="spacer"></span>${cnt < N() && !ui.revealConfirm
-      ? `<button data-a="revealAsk">Afslør vinene …</button>`
-      : cnt < N() ? `<span>Ikke alle har afleveret. Afslør alligevel?</span><button class="primary" data-a="reveal">Ja, afslør</button><button data-a="revealNo">Vent</button>`
-      : `<button class="primary" data-a="reveal">Alle har afleveret: afslør vinene →</button>`}</div></section>`;
+      ? `<button data-a="revealAsk">Luk for bud og ret svarene …</button>`
+      : cnt < N() ? `<span>Ikke alle har afleveret. Luk for bud alligevel?</span><button class="primary" data-a="reveal">Ja, luk for bud</button><button data-a="revealNo">Vent</button>`
+      : `<button class="primary" data-a="reveal">Alle har afleveret: ret svarene →</button>`}</div>
+    <p class="note">Når du lukker for bud, er det kun dig, der ser facit og svar. Du viser derefter vinene for deltagerne én ad gangen.</p></section>`;
   }
   let mineBox;
   if (!me) mineBox = [['mine', host && !ui.pick ? `<section class="card"><p class="lead">Du spiller ikke selv med. <button data-a="pickMe">Spil alligevel med</button></p></section>` : vPick()]];
-  else if (me.submitted) mineBox = [['mine', `<section class="card"><h2>✓ Sådan! Dine bud er afleveret</h2><p class="lead">${host ? 'Afslør vinene, når alle deltagere er klar.' : 'Nu kan du ikke gøre mere. Vent på, at quizmasteren offentliggør resultatet.'}</p><p class="note">${esc(nm(me.slot))} · Du kan stadig rette dine bud, indtil vinene bliver afsløret.</p><div class="row"><button data-a="edit">Ret mine bud</button><button data-a="unpick">Ikke dig? Skift navn</button></div></section>`]];
+  else if (me.submitted) mineBox = [['mine', `<section class="card"><h2>✓ Sådan! Dine bud er afleveret</h2><p class="lead">${host ? 'Luk for bud, når alle deltagere er klar.' : 'Nu kan du ikke gøre mere. Vent på, at quizmasteren offentliggør resultatet.'}</p><p class="note">${esc(nm(me.slot))} · Du kan stadig rette dine bud, indtil quizmasteren lukker for bud.</p><div class="row"><button data-a="edit">Ret mine bud</button><button data-a="unpick">Ikke dig? Skift navn</button></div></section>`]];
   else if (!load('bs-brief-' + sess.code)) mineBox = [['mine', vBrief()]];
   else mineBox = vForm(me.slot);
   return [['host', hostBox], ...mineBox, ['status', status]];
@@ -296,7 +307,7 @@ function vBrief(){
   <li>Kun rigtige svar giver point. Ingen halve point og ingen minuspoint.</li>
   <li>Er appellationen også regionen, gives der kun point under region.</li>
   <li>Kendte synonymer for druer godkendes.</li>
-  <li>Facit afsløres først, når alle har afleveret. Ved lige point deles sejren.</li></ul>
+  <li>Facit afsløres først, når alle har afleveret. Quizmasteren viser derefter vinene én ad gangen, og du ser kun dine egne svar og point. Stillingen kommer til sidst. Ved lige point deles sejren.</li></ul>
   <p class="disclaimer">Quizmasteren kan på ingen måde holdes ansvarlig for tekniske problemer og fejlberegninger!</p>
   <div class="row"><button data-a="unpick">Ikke dig? Skift navn</button><span class="spacer"></span><button class="primary" data-a="briefOk">Forstået</button></div></section>`;
 }
@@ -384,13 +395,13 @@ function bidOf(slot){
   return list[0];
 }
 function guessOf(slot, w){return bidOf(slot)?.wines?.[w] || {}}
-function keyOf(w){return T.key?.[w] || {}}
+function keyOf(w){return G.key?.[w] || {}}
 function hasKey(w, k){return !!String(keyOf(w)[k] || '').trim()}
 // Et svar er: ikke besvaret (none), ikke vurderet endnu (unset), eller vurderet med 0/1/2.
 // Værtens egen markering går forud; ellers foreslår systemet ud fra facit.
 function mark(slot, w, k){
   if (!String(guessOf(slot, w)[k] || '').trim()) return {l: 0, none: true};
-  const o = T.hit?.[`${slot}_${w}_${k}`];
+  const o = G.hit?.[`${slot}_${w}_${k}`];
   if (o != null) return {l: o};
   if (hasKey(w, k)) return {l: autoLevel(k, guessOf(slot, w), keyOf(w))};
   return {l: 0, unset: true};
@@ -398,40 +409,82 @@ function mark(slot, w, k){
 const lvl = (slot, w, k) => mark(slot, w, k).l;
 function score(slot, w){return CATS.reduce((a, c) => a + lvlPts(c.k, lvl(slot, w, c.k)), 0)}
 function maxW(w){return CATS.reduce((a, c) => a + lvlPts(c.k, 2), 0)}
-const shown = w => T.phase === 'final' || w <= T.cur;
-function total(slot){let t = 0; for (let w = 0; w < W(); w++) if (shown(w)) t += score(slot, w); return t}
+const scoresOf = slot => Array.from({length: W()}, (_, w) => score(slot, w));
+const unsetCount = w => Array.from({length: N()}, (_, s) => CATS.filter(c => mark(s, w, c.k).unset).length).reduce((a, b) => a + b, 0);
+// Stillingen: i slutstillingen fra tavlen, værten har offentliggjort; ellers beregnet (kun hos værten).
 function ranking(){
-  const r = Array.from({length: N()}, (_, s) => ({s, t: total(s), v: Array.from({length: W()}, (_, w) => shown(w) ? score(s, w) : 0)}));
+  const r = Array.from({length: N()}, (_, s) => {const v = T.board ? (T.board[s] || []) : scoresOf(s); return {s, v, t: v.reduce((a, b) => a + b, 0)}});
   const cmp = (a, b) => b.t - a.t || a.v.reduce((d, x, i) => d || b.v[i] - x, 0);
   r.sort(cmp); r.forEach((x, i) => x.rk = i && x.t === r[i - 1].t ? r[i - 1].rk : i + 1); // lige point = delt placering
   return r;
 }
 
-function vBoard(){
+// ---------- Offentliggørelse ----------
+// Hver deltager får et dokument med kun sine egne svar, facit og point for de viste vine.
+function resultOf(s, w){
+  const key = {}, guess = {}, st = {};
+  for (const c of CATS){const m = mark(s, w, c.k); key[c.k] = String(keyOf(w)[c.k] || ''); guess[c.k] = String(guessOf(s, w)[c.k] || ''); st[c.k] = m.none ? -1 : m.l}
+  return {key, guess, st, score: score(s, w), max: maxW(w)};
+}
+let pubT = null;
+async function publishNow(n = T.phase === 'final' ? W() : (T.shown || 0)){
+  clearTimeout(pubT);
+  await Promise.all(players.map(p => F.setDoc(tRef('results', p.id), {slot: p.slot, wines: Array.from({length: n}, (_, w) => resultOf(p.slot, w))})));
+}
+// Rettelser i en vin, deltagerne allerede har set, sendes ud igen (samlet, efter et øjeblik).
+function republish(w){if (w < (T.shown || 0)){clearTimeout(pubT); pubT = setTimeout(() => publishNow().catch(fail), 500)}}
+
+function vBoard(title = 'Stilling'){
   const r = ranking(), me = mine()?.slot;
-  return `<section><h2 style="margin-top:22px">Stilling</h2><div class="scroll"><table><thead><tr><th>Deltager</th>${Array.from({length: W()}, (_, w) => `<th>Vin ${w + 1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-  ${r.map(x => `<tr class="${x.s === me ? 'me' : ''}"><td>${x.rk}. ${esc(nm(x.s))}</td>${x.v.map((v, w) => `<td>${shown(w) ? v : '–'}</td>`).join('')}<td class="t">${x.t}</td></tr>`).join('')}</tbody></table></div></section>`;
+  return `<section><h2 style="margin-top:22px">${title}</h2><div class="scroll"><table><thead><tr><th>Deltager</th>${Array.from({length: W()}, (_, w) => `<th>Vin ${w + 1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+  ${r.map(x => `<tr class="${x.s === me ? 'me' : ''}"><td>${x.rk}. ${esc(nm(x.s))}</td>${x.v.map(v => `<td>${v}</td>`).join('')}<td class="t">${x.t}</td></tr>`).join('')}</tbody></table></div></section>`;
 }
 
-function vReveal(){
-  const w = T.cur, host = isHost(), last = w === W() - 1, key = keyOf(w), me = mine()?.slot;
-  const facit = host
-    ? `<section class="card facit"><h3>Facit for vin ${w + 1}</h3><div class="fields">${CATS.map(c => field(c, key, 'k', w, oo(w))).join('')}</div>
-       <p class="note" style="color:#f0d3db;margin-top:10px">Udfyld det, du kender. Svar, der passer med facit, får point automatisk. Tryk på en pointknap for at rette, fx ved stavefejl eller synonymer. Felter, du lader stå tomme, vises med “?”: tryk for at markere svaret som rigtigt eller forkert. Er appellationen også regionen, gives der kun point under region.</p></section>`
-    : `<section class="card facit"><h3>Facit for vin ${w + 1}</h3>${CATS.some(c => hasKey(w, c.k))
-       ? `<dl class="facitlist">${CATS.filter(c => hasKey(w, c.k)).map(c => `<div><dt>${c.l}</dt><dd>${esc(key[c.k])}</dd></div>`).join('')}</dl>`
-       : '<p>Værten vurderer svarene …</p>'}</section>`;
+// Værtens rettefase: facit og alle svar for den valgte vin. Deltagerne ser kun de vine, værten har vist.
+function showCtl(){
+  const n = T.shown || 0;
+  if (n >= W()) return `<button class="primary" data-a="finish">Vis slutstillingen 🎆</button>`;
+  if (ui.showConfirm) return `<span>${unsetCount(n)} svar i vin ${n + 1} er ikke vurderet (?) og tæller 0 point. Vis alligevel?</span><button class="primary" data-a="show">Ja, vis vin ${n + 1}</button><button data-a="showNo">Fortryd</button>`;
+  return `<button class="primary" data-a="show">Vis vin ${n + 1} for deltagerne →</button>`;
+}
+function vGrade(){
+  const n = T.shown || 0, me = mine()?.slot;
+  if (ui.gw == null) ui.gw = Math.min(n, W() - 1);
+  const w = ui.gw, key = keyOf(w);
+  const nav = `<div class="row">${w > 0 ? `<button data-a="gw" data-w="${w - 1}">← Vin ${w}</button>` : ''}${w < W() - 1 ? `<button data-a="gw" data-w="${w + 1}">Vin ${w + 2} →</button>` : ''}<span class="spacer"></span>${w === n || n >= W() ? showCtl() : ''}</div>`;
+  const status = `<section class="card"><h3 style="font-size:24px">${n >= W() ? 'Alle vine er vist for deltagerne' : n ? `Deltagerne har set ${n} af ${W()} vine` : 'Rettefase: kun du kan se facit og svar'}</h3>
+    <p class="note">${n ? 'Deltagerne ser kun facit og deres egne svar og point for de viste vine, ikke stillingen. Retter du point i en vist vin, får deltageren rettelsen med det samme.'
+      : 'Indtast facit og ret svarene for alle vine. Deltagerne ser kun “Quizmasteren retter svarene …”, indtil du viser vin 1.'}</p>
+    <div class="tabs">${Array.from({length: W()}, (_, i) => `<button data-a="gw" data-w="${i}" class="${i === w ? 'on' : ''}">Vin ${i + 1}${i < n ? ' ✓' : ''}</button>`).join('')}</div></section>`;
+  const facit = `<section class="card facit"><h3>Facit for vin ${w + 1} <span class="tag">${w < n ? 'Vist for deltagerne' : 'Ikke vist endnu'}</span></h3><div class="fields">${CATS.map(c => field(c, key, 'k', w, oo(w))).join('')}</div>
+    <p class="note" style="color:#f0d3db;margin-top:10px">Udfyld det, du kender. Svar, der passer med facit, får point automatisk. Tryk på en pointknap for at rette, fx ved stavefejl eller synonymer. Felter, du lader stå tomme, vises med “?”: tryk for at markere svaret som rigtigt eller forkert. Er appellationen også regionen, gives der kun point under region.</p>${nav}</section>`;
   const cards = Array.from({length: N()}, (_, s) => {
     const g = guessOf(s, w);
     const rows = CATS.map(c => {
       const m = mark(s, w, c.k), l = m.l, v = lvlPts(c.k, l);
       return `<div class="srow"><span class="cat">${c.l}</span><span class="bud ${g[c.k] ? '' : 'empty'}">${g[c.k] ? esc(g[c.k]) : 'intet bud'}</span>
-      <button class="chip ${m.unset ? 'unset' : l === 2 ? 'full' : l === 1 ? 'half' : ''}" ${host && !m.none ? `data-a="tog" data-s="${s}" data-k="${c.k}"` : 'disabled'} aria-label="${c.l}: ${m.unset ? 'ikke vurderet' : v + ' point'}">${m.none ? '–' : m.unset ? '?' : v + ' p'}</button></div>`;
+      <button class="chip ${m.unset ? 'unset' : l === 2 ? 'full' : l === 1 ? 'half' : ''}" ${!m.none ? `data-a="tog" data-s="${s}" data-k="${c.k}"` : 'disabled'} aria-label="${c.l}: ${m.unset ? 'ikke vurderet' : v + ' point'}">${m.none ? '–' : m.unset ? '?' : v + ' p'}</button></div>`;
     }).join('');
     return `<div class="pcard ${s === me ? 'me' : ''}"><div class="who"><h3>${esc(nm(s))}</h3><span class="tot">${score(s, w)}<small> / ${maxW(w)}</small></span></div>${bidOf(s) ? rows : '<p class="lead">Intet bud afleveret.</p>'}</div>`;
   }).join('');
-  const nav = host ? `<div class="row">${w > 0 ? `<button data-a="prev">← Vin ${w}</button>` : ''}<span class="spacer"></span><button class="primary" data-a="next">${last ? 'Vis slutstillingen →' : `Afslør vin ${w + 2} →`}</button></div>` : '';
-  return [['title', `<h2>Vin ${w + 1} af ${W()}</h2>`], ['facit', facit], ['cards', `<div class="grid score">${cards}</div>`], ['nav', nav], ['board', vBoard()]];
+  return [['status', status], ['title', `<h2>Vin ${w + 1} af ${W()}</h2>`], ['facit', facit], ['cards', `<div class="grid score">${cards}</div>`], ['nav', `<section class="card">${nav}</section>`], ['board', vBoard('Stilling (kun synlig for dig)')]];
+}
+
+// Deltagerens egne resultater: facit, eget svar og point pr. vin.
+function resCard(x, w){
+  const rows = CATS.map(c => {
+    const st = x.st?.[c.k], g = x.guess?.[c.k], k = x.key?.[c.k], v = lvlPts(c.k, st);
+    return `<div class="srow"><span class="cat">${c.l}</span><span class="bud ${g ? '' : 'empty'}">${g ? esc(g) : 'intet bud'}<small class="fa">Facit: ${k ? esc(k) : '–'}</small></span>
+    <span class="chip ${st === 2 ? 'full' : st === 1 ? 'half' : ''}">${st < 0 ? '–' : v + ' p'}</span></div>`;
+  }).join('');
+  return `<div class="pcard"><div class="who"><h3>Vin ${w + 1}</h3><span class="tot">${x.score}<small> / ${x.max}</small></span></div>${rows}</div>`;
+}
+const vMine = ws => `<div class="grid score">${ws.map((x, w) => [x, w]).reverse().map(([x, w]) => resCard(x, w)).join('')}</div>`;
+function vWait(){
+  const ws = R?.wines || [];
+  if (!ws.length) return [['wait', `<section class="card"><h2>Quizmasteren retter svarene …</h2><p class="lead">Resultatet kommer om lidt. Bliv på siden.</p></section>`]];
+  const more = ws.length < W();
+  return [['wait', `<section class="card"><h2>${more ? `Vin ${ws.length} er afsløret` : 'Alle vine er afsløret'}</h2><p class="lead">${more ? 'Du ser dine egne svar og point herunder. Næste vin kommer, når quizmasteren viser den.' : 'Slutstillingen kommer om lidt.'}</p></section>`], ['res', vMine(ws)]];
 }
 
 // Nederst i alle faser: forlad smagningen, og for værten: slet smagningen.
@@ -446,14 +499,16 @@ function vTools(){
 }
 
 function vFinal(){
+  if (!T.board) return [['final', '<section class="card"><h2>Slutstillingen hentes …</h2></section>']];
   const r = ranking(), top = Math.max(1, r[0]?.t || 0), wins = r.filter(x => x.t === r[0]?.t).map(x => nm(x.s));
   const max = Array.from({length: W()}, (_, w) => maxW(w)).reduce((a, b) => a + b, 0);
-  const host = isHost();
+  const host = isHost(), ws = R?.wines || [];
   return [['final', `<h2>${esc(wins.join(' og '))} ${wins.length > 1 ? 'deler sejren' : 'vinder'}</h2>
   <p class="lead">Slutstilling efter ${W()} vine · maks. ${max} point. Ved pointlighed er sejren delt.</p>
   <div class="bars">${r.map(x => `<div class="bar ${x.rk === 1 ? 'first' : ''}"><span class="rk">${x.rk}</span><span>${esc(nm(x.s))}</span><span class="tr"><i style="width:${x.t / top * 100}%"></i></span><b>${x.t}</b></div>`).join('')}</div>
   ${vBoard()}
-  <div class="row">${host ? `<button data-a="back">← Tilbage til vin ${W()}</button>` : ''}<span class="spacer"></span><button data-a="fw">Fyr det af igen 🎆</button></div>`]];
+  <div class="row">${host ? `<button data-a="back">← Tilbage til rettelserne</button>` : ''}<span class="spacer"></span><button data-a="fw">Fyr det af igen 🎆</button></div>`],
+  ['res', !host && ws.length ? `<h2 style="margin-top:22px">Dine svar</h2>${vMine(ws)}` : '']];
 }
 
 function qrSvg(text){
@@ -492,15 +547,32 @@ async function act(a, b){
     if (a === 'edit'){ui.step = {w: 0, q: 0, sum: true}; store(`bs-step-${sess.code}`, ui.step); return F.setDoc(tRef('players', uid), {slot: mine().slot, submitted: false})}
     if (a === 'revealAsk'){ui.revealConfirm = true; return render()}
     if (a === 'revealNo'){ui.revealConfirm = false; return render()}
-    if (a === 'reveal'){ui.revealConfirm = false; openOther.clear(); await F.updateDoc(tRef(), {phase: 'reveal', cur: 0}); return scrollTo(0, 0)}
-    if (a === 'tog'){
-      const s = +b.dataset.s, k = b.dataset.k, m = mark(s, T.cur, k), l = m.l;
-      const n = m.unset ? 2 : k === 'aar' ? (l === 2 ? 1 : l === 1 ? 0 : 2) : (l === 2 ? 0 : 2);
-      return F.updateDoc(tRef(), {[`hit.${s}_${T.cur}_${k}`]: n});
+    if (a === 'reveal'){
+      // Budrunden lukkes. Facit og rettelser gemmes et sted, kun værten kan læse.
+      ui.revealConfirm = false; openOther.clear(); ui.gw = 0;
+      await F.setDoc(tRef('private', 'grade'), {key: {}, hit: {}}, {merge: true});
+      await F.updateDoc(tRef(), {phase: 'reveal', shown: 0}); return scrollTo(0, 0);
     }
-    if (a === 'next'){openOther.clear(); await F.updateDoc(tRef(), T.cur < W() - 1 ? {cur: T.cur + 1} : {phase: 'final'}); return scrollTo(0, 0)}
-    if (a === 'prev'){openOther.clear(); return F.updateDoc(tRef(), {cur: T.cur - 1})}
-    if (a === 'back') return F.updateDoc(tRef(), {phase: 'reveal', cur: W() - 1});
+    if (a === 'tog'){
+      const s = +b.dataset.s, k = b.dataset.k, w = ui.gw, m = mark(s, w, k), l = m.l;
+      const n = m.unset ? 2 : k === 'aar' ? (l === 2 ? 1 : l === 1 ? 0 : 2) : (l === 2 ? 0 : 2);
+      await F.updateDoc(tRef('private', 'grade'), {[`hit.${s}_${w}_${k}`]: n}); return republish(w);
+    }
+    if (a === 'gw'){ui.gw = +b.dataset.w; ui.showConfirm = false; openOther.clear(); render(); return scrollTo(0, 0)}
+    if (a === 'show'){
+      const n = (T.shown || 0) + 1;
+      if (unsetCount(n - 1) && !ui.showConfirm){ui.showConfirm = true; return render()}
+      ui.showConfirm = false; b.disabled = true;
+      await publishNow(n); await F.updateDoc(tRef(), {shown: n});
+      if (n < W()){ui.gw = n; openOther.clear()} render(); return scrollTo(0, 0);
+    }
+    if (a === 'showNo'){ui.showConfirm = false; return render()}
+    if (a === 'finish'){
+      b.disabled = true; await publishNow(W());
+      await F.updateDoc(tRef(), {phase: 'final', board: Object.fromEntries(Array.from({length: N()}, (_, s) => [s, scoresOf(s)]))});
+      return scrollTo(0, 0);
+    }
+    if (a === 'back'){ui.gw = W() - 1; return F.updateDoc(tRef(), {phase: 'reveal', shown: W(), board: F.deleteField()})}
     if (a === 'retry'){if (sess?.code){ui.conn = T ? ui.conn : 'wait'; listen(sess.code); render()} return}
     if (a === 'leaveAsk'){ui.leaveConfirm = true; return render()}
     if (a === 'leaveNo'){ui.leaveConfirm = false; return render()}
@@ -532,7 +604,7 @@ function setField(p, w, k, v){
   // Facit gemmes felt for felt, så hurtige ændringer i flere felter ikke overskriver hinanden.
   const upd = {[`key.${w}.${k}`]: v};
   if (k === 'land' && keyOf(w).land !== v){upd[`key.${w}.region`] = ''; if (o.type !== keyOf(w).type) upd[`key.${w}.type`] = o.type}
-  return F.updateDoc(tRef(), upd);
+  return F.updateDoc(tRef('private', 'grade'), upd).then(() => republish(w));
 }
 function fieldIds(t){const m = t.id.match(/^f-(\d+)-(me|k)-(\w+?)(-o)?$/); return m && {w: +m[1], p: m[2], k: m[3]}}
 
@@ -663,7 +735,7 @@ app.addEventListener('keydown', e => {
 });
 
 // Når telefonen vågner (skærmen låses op, man skifter tilbage til browseren) eller får net igen,
-// forbindes der på ny, så man ser den aktuelle status, fx at vinene er afsløret.
+// forbindes der på ny, så man ser den aktuelle status, fx at en vin er blevet vist.
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden){hiddenAt = Date.now(); return}

@@ -27,7 +27,14 @@ input.bigcode{font-size:24px}
 @media(max-width:600px){.join{grid-template-columns:minmax(0,1fr)}.join .qr{width:200px}.top .codebadge b{font-size:20px}}
 .chip.unset{border-style:dashed;border-color:var(--wine2);color:var(--wine2)}
 .legend{font-size:13px;color:var(--mute);margin:10px 0 0}
-@media(min-width:601px){.srow{grid-template-columns:minmax(0,10em) minmax(0,1fr) auto}}.srow .cat{overflow-wrap:anywhere}
+/* Svarkort: kategori, svar og point. Svaret får pladsen og brydes kun mellem ord. */
+.grid.score{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
+.srow{grid-template-columns:minmax(5.5em,8em) minmax(0,1fr) auto}.srow .cat{overflow-wrap:break-word;hyphens:auto}.srow .bud{overflow-wrap:break-word}
+.bud small.fa{display:block;font-size:13px;color:var(--mute);font-style:normal}
+span.chip{display:inline-grid;place-items:center;min-height:36px;border:1px solid var(--line);border-radius:999px;justify-self:end}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.tabs button.on{background:var(--wine);color:#fff;border-color:var(--wine)}
+.facit .tag{font:600 12px/1 system-ui,sans-serif;background:rgba(255,255,255,.15);border-radius:999px;padding:4px 10px;vertical-align:middle;margin-left:6px}
+.facit .row{margin-top:14px}
 .tools{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}.tools h3{font-size:22px}
 #app>[data-k]:empty{display:none}#app>[data-k]+[data-k]{margin-top:14px}#app>[data-k^=wine-]+[data-k^=wine-]{margin-top:0}
 /* Fyrværkeri for vinderen */

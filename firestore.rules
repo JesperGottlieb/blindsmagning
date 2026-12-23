@@ -24,7 +24,7 @@ service cloud.firestore {
                == get(/databases/$(database)/documents/tastings/$(code)/private/host).data.pin));
       allow delete: if signedIn() && resource.data.hostUid == request.auth.uid;
 
-      // Værtskoden: kun værten kan læse den.
+      // Værtskoden, facit og værtens rettelser: kun værten kan læse dem.
       match /private/{doc} {
         allow read, write: if isHost(code);
       }
@@ -40,12 +40,18 @@ service cloud.firestore {
           && request.resource.data.slot is int;
         allow delete: if signedIn() && (request.auth.uid == uid || isHost(code));
       }
-      // Buddene: kun ejeren kan se sit bud, indtil vinene afsløres. Heller ikke værten.
+      // Buddene: kun ejeren kan se sit bud. Værten kan læse alle, når budrunden er lukket.
+      // Andre deltagere kan aldrig læse dem.
       match /bids/{uid} {
-        allow get: if signedIn() && (request.auth.uid == uid || !bidding(code));
-        allow list: if signedIn() && !bidding(code);
+        allow get: if signedIn() && (request.auth.uid == uid || (isHost(code) && !bidding(code)));
+        allow list: if isHost(code) && !bidding(code);
         allow create, update: if signedIn() && request.auth.uid == uid && bidding(code);
         allow delete: if isHost(code);
+      }
+      // Hver deltagers egne resultater for de viste vine. Kun deltageren selv og værten kan læse dem.
+      match /results/{uid} {
+        allow get: if signedIn() && (request.auth.uid == uid || isHost(code));
+        allow list, create, update, delete: if isHost(code);
       }
     }
   }
