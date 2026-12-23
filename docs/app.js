@@ -213,6 +213,8 @@ function paint(blocks){
     const el = app.querySelector(`[data-k="${k}"]`);
     // Blokken med det felt, man er i gang med, tegnes ikke om: den er allerede opdateret af ens egne valg.
     if (a && /^(INPUT|SELECT)$/.test(a.tagName) && el.contains(a) && /^f-\d+-(me|k)-/.test(a.id)){drawn.set(k, html); continue}
+    // En åben svarliste (man scroller måske i den) tegnes heller ikke om.
+    if (el.querySelector('.combol:not([hidden])')) continue;     // tegnes ved næste opdatering, når listen er lukket
     el.innerHTML = html;
     drawn.set(k, html);
   }
@@ -233,8 +235,9 @@ function render(){
   }
   const b = $('badge'); b.hidden = false; b.innerHTML = `Smagningskode<b>${esc(sess.code)}</b>`;
   if (isHost() && !ui.pin){F.getDoc(tRef('private', 'host')).then(d => {ui.pin = d.data()?.pin || ''; store('bs-pin-' + sess.code, ui.pin); render()}).catch(() => {})}
-  const banner = ui.conn === 'offline' || ui.conn === 'error'
-    ? [['conn', `<p class="connbar" role="status">Ingen forbindelse – prøver igen … <button data-a="retry">Prøv nu</button></p>`]] : [];
+  // Blokken findes altid (tom, når alt er i orden), så et skift i forbindelsen ikke tegner hele siden om.
+  const banner = [['conn', ui.conn === 'offline' || ui.conn === 'error'
+    ? `<p class="connbar" role="status">Ingen forbindelse – prøver igen … <button data-a="retry">Prøv nu</button></p>` : '']];
   paint([...banner, ...(T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal()), ['tools', vTools()]]);
   // Fyrværkeri én gang, når slutstillingen vises (og igen, hvis værten går tilbage og frem).
   if (T.phase !== 'final') ui.fw = null;
@@ -593,6 +596,8 @@ const canon = (inp, v) => {
 function comboOpen(inp){
   const ul = $(inp.id + '-l'); if (!ul) return;
   const {groups} = comboItems(inp), q = norm(inp.value);
+  if (!ul.hidden && ul.dataset.q === q) return;          // allerede åben med samme søgning: behold scroll-positionen
+  ul.dataset.q = q;
   const hit = o => !q || norm(o).includes(q) || o.split('/').some(x => norm(x).includes(q));
   let html = groups.map(([t, l]) => {const m = l.filter(hit); return m.length ? (t ? `<li class="cg" role="presentation">${t}</li>` : '') + m.map(o => `<li role="option" data-opt="${esc(o)}" class="${o === inp.value ? 'on' : ''}">${esc(o)}</li>`).join('') : ''}).join('');
   const own = inp.value.trim();
@@ -600,7 +605,7 @@ function comboOpen(inp){
   if (!html) html = '<li class="cg">Ingen svar passer</li>';
   ul.innerHTML = html; ul.hidden = false; inp.setAttribute('aria-expanded', 'true');
 }
-function comboClose(inp){const ul = $(inp.id + '-l'); if (ul){ul.hidden = true; ul.innerHTML = ''} inp.setAttribute('aria-expanded', 'false')}
+function comboClose(inp){const ul = $(inp.id + '-l'); if (ul){ul.hidden = true; ul.innerHTML = ''; delete ul.dataset.q} inp.setAttribute('aria-expanded', 'false')}
 function comboSave(inp, v){
   const f = fieldIds(inp); if (!f) return;
   inp.value = v; inp.dataset.last = v;
@@ -616,19 +621,32 @@ app.addEventListener('focusout', e => {
   const f = fieldIds(t), v = t.value.trim(), saved = f ? target(f.p, f.w)[f.k] || '' : '';
   const c = canon(t, v) || v;
   if (c !== saved && c !== t.dataset.last) comboSave(t, c); else if (t.value !== c) t.value = c;
-  setTimeout(() => {if (document.activeElement !== t) comboClose(t)}, 150);
+  setTimeout(() => {if (document.activeElement !== t && Date.now() - inList > 1500) comboClose(t)}, 350);
 });
 app.addEventListener('input', e => {
   const t = e.target; if (!t.dataset?.combo) return;
   comboOpen(t);
   const b = $('qNext'); if (b && !ui.step?.back) b.textContent = t.value.trim() ? 'Næste →' : 'Spring over →';
 });
-app.addEventListener('pointerdown', e => {
-  const li = e.target.closest?.('.combol [data-opt]'); if (!li) return;
-  e.preventDefault();
-  comboPick(li.closest('.combo').querySelector('input'), li.dataset.opt);
+// Et svar vælges først ved et rigtigt tryk (click), så man kan trække og scrolle i listen med fingeren.
+// Med mus holdes fokus i feltet, mens man klikker i listen.
+// Rører man listen (fx for at scrolle), må feltet gerne miste fokus, uden at listen lukker.
+// Listen lukker ved et valg, eller når man rører noget uden for feltet og listen.
+let inList = 0;
+document.addEventListener('pointerdown', e => {
+  if (e.target.closest?.('.combol')){inList = Date.now(); if (e.pointerType === 'mouse') e.preventDefault()}
+}, true);
+// Lukkes efter klikket (ikke ved berøring), så knapper under listen ikke flytter sig under fingeren.
+document.addEventListener('click', e => {
+  const c = e.target.closest?.('.combo');
+  document.querySelectorAll('.combol:not([hidden])').forEach(ul => {if (!c || !c.contains(ul)) comboClose(ul.closest('.combo').querySelector('input'))});
 });
-app.addEventListener('click', e => {if (e.target.closest?.('.combol')) e.preventDefault()});
+app.addEventListener('click', e => {
+  if (!e.target.closest?.('.combol')) return;
+  e.preventDefault();
+  const li = e.target.closest('[data-opt]');
+  if (li) comboPick(li.closest('.combo').querySelector('input'), li.dataset.opt);
+});
 app.addEventListener('keydown', e => {
   const t = e.target; if (!t.dataset?.combo) return;
   const ul = $(t.id + '-l'), items = ul ? [...ul.querySelectorAll('[data-opt]')] : [];
