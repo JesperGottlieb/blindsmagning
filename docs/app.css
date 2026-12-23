@@ -87,3 +87,13 @@ button.big{min-height:56px;padding:12px 22px;font-size:18px}
 #settings>summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--wine2);font-weight:400;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px;list-style:none}
 #settings>summary::-webkit-details-marker{display:none}
 #settings>summary:hover{text-decoration-thickness:3px}
+/* Druefelt: søg + drop-down */
+.combo{position:relative;display:block}
+.combo input{width:100%;padding-right:40px}
+.comboarr{position:absolute;right:14px;top:50%;transform:translateY(-50%);pointer-events:none;font-size:16px;opacity:.6}
+.combol{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;margin:0;padding:4px 0;list-style:none;max-height:min(50vh,340px);overflow-y:auto;background:var(--card,#fff);background:light-dark(#fff,#1d1216);color:light-dark(#1a0a10,#f3e9ec);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:17px;font-weight:400;text-align:left}
+.combol li{padding:11px 14px;cursor:pointer;line-height:1.3}
+.combol li.cg{font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.6;padding:10px 14px 4px;cursor:default}
+.combol li[data-opt]:hover,.combol li.act{background:light-dark(#f7e8ec,#3a1a24)}
+.combol li.on{font-weight:700}
+.combol li.own{font-style:italic;border-top:1px solid var(--line)}

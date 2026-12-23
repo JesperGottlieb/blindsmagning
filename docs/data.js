@@ -70,6 +70,8 @@ export function field(c,o,p,w,openOther){
     const ph=c.k==='app'?'Skriv appellation':c.k==='region'&&!land?'Vælg land først':'Skriv selv';
     return `<label>${lab}<input id="${id}" ${tag} value="${esc(v)}" placeholder="${ph}" autocomplete="off"></label>`;
   }
+  // Druer: søgefelt kombineret med drop-down. Listen under feltet tegnes af app.js (combo).
+  if(c.k==='drue'||c.k==='drue2')return `<label>${lab}<span class="combo"><input id="${id}" ${tag} data-combo="1" value="${esc(v)}" placeholder="Søg eller vælg drue" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-l"><span class="comboarr" aria-hidden="true">▾</span><ul id="${id}-l" class="combol" role="listbox" hidden></ul></span></label>`;
   const other=(v&&!list.includes(v))||openOther.has(`${p}-${c.k}`);
   let o2=c.k==='drue'||c.k==='drue2'?`<optgroup label="Røde">${opts(RED,v)}</optgroup><optgroup label="Hvide">${opts(WHITE,v)}</optgroup>`:opts(list,v);
   return `<label>${lab}<select id="${id}" ${tag}><option value="">– vælg –</option>${o2}<option value="__o" ${other?'selected':''}>Andet …</option></select>
