@@ -5,8 +5,8 @@ En hjemmeside til blindsmagning af vin med point efter rettenøglen fra Det Åbn
 - Værten opretter en smagning og får en **smagningskode** og en **værtskode**.
 - Deltagerne åbner siden på deres egen telefon, skriver smagningskoden (eller scanner QR-koden) og vælger deres navn. De skal ikke have en konto.
 - Alle udfylder deres bud på alle vine og trykker “Aflevér alle bud”. Værten kan selv spille med.
-- Ingen kan se de andres bud, heller ikke værten, før værten afslører vinene. Det håndhæves af databasereglerne i `firestore.rules`.
-- Værten afslører vinene én ad gangen og indtaster facit. Point og stilling vises live på alle telefoner.
+- Ingen kan se de andres bud. Værten kan først se dem, når budrunden er lukket. Det håndhæves af databasereglerne i `firestore.rules`.
+- Værten indtaster facit og retter svarene, mens deltagerne venter. Derefter viser værten vinene én ad gangen. Hver deltager ser kun sine egne svar og point. Stillingen vises til sidst.
 
 ## Filer
 
