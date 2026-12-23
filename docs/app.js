@@ -162,17 +162,31 @@ async function create(){
 
 // ---------- Åbn smagning ----------
 function openTasting(code){
-  subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null; bidsReady = false; T = null; players = []; bids = [];
+  T = null; players = []; bids = []; ui.conn = 'wait';
   draft = load(`bs-draft-${code}-${uid}`);
   ui.step = load(`bs-step-${code}`) || {w: 0, q: 0, sum: false};
+  listen(code);
+  render();
+}
+
+// Lyt til smagningen. Kaldes igen, når telefonen vågner eller får net igen, så den altid henter det nyeste.
+function listen(code){
+  subs.forEach(u => u()); subs = []; bidSub?.(); bidSub = null; bidsReady = false;
   subs.push(F.onSnapshot(F.doc(db, 'tastings', code), {includeMetadataChanges: true}, snap => {
-    if (!snap.exists()){store('bs-session', null); sess = null; return home('Smagningen er afsluttet.')}
+    // Kun databasens eget svar tæller. Et svar fra telefonens hukommelse (uden forbindelse) betyder ikke,
+    // at smagningen er slettet: så venter vi på forbindelsen.
+    const offline = snap.metadata.fromCache;
+    if (!snap.exists()){
+      if (offline){ui.conn = 'wait'; return render()}
+      store('bs-session', null); sess = null; return home('Smagningen er afsluttet.');
+    }
+    ui.conn = offline ? 'offline' : 'ok';
     T = snap.data();
     // Buddene kan først læses, når databasen har registreret afsløringen (ikke kun lokalt).
     if (T.phase !== 'bidding' && !bidSub && !snap.metadata.hasPendingWrites) watchBids(code);
     if (T.phase === 'bidding' && bidSub){bidSub(); bidSub = null; bids = []; bidsReady = false}
     render();
-  }, e => {store('bs-session', null); sess = null; home('Kunne ikke åbne smagningen.')}));
+  }, e => {console.warn(e); ui.conn = 'error'; render()}));
   subs.push(F.onSnapshot(F.collection(db, 'tastings', code, 'players'), q => {players = q.docs.map(d => ({id: d.id, ...d.data()})); render()}, fail));
   if (isHost() || load('bs-pin-' + code)) ui.pin = load('bs-pin-' + code) || '';
 }
@@ -208,10 +222,20 @@ function paint(blocks){
 
 function render(){
   if (setup) return;
-  if (!T || !sess) return;
+  if (!sess) return;
+  if (!T){
+    // Smagningen er ikke hentet endnu: vis, at vi forbinder, med mulighed for at prøve igen.
+    const err = ui.conn === 'error';
+    paint([['conn', `<section class="card"><h2>${err ? 'Kunne ikke åbne smagningen' : 'Forbinder til smagningen …'}</h2>
+      <p class="lead">${err ? 'Tjek din forbindelse og prøv igen.' : `Smagningskode <b>${esc(sess.code)}</b>. Venter på forbindelse til databasen. Tjek wifi eller mobildata, hvis det tager lang tid.`}</p>
+      <div class="row"><button class="primary" data-a="retry">Prøv igen</button><button data-a="leave">Til forsiden</button></div></section>`]]);
+    return;
+  }
   const b = $('badge'); b.hidden = false; b.innerHTML = `Smagningskode<b>${esc(sess.code)}</b>`;
   if (isHost() && !ui.pin){F.getDoc(tRef('private', 'host')).then(d => {ui.pin = d.data()?.pin || ''; store('bs-pin-' + sess.code, ui.pin); render()}).catch(() => {})}
-  paint([...(T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal()), ['tools', vTools()]]);
+  const banner = ui.conn === 'offline' || ui.conn === 'error'
+    ? [['conn', `<p class="connbar" role="status">Ingen forbindelse – prøver igen … <button data-a="retry">Prøv nu</button></p>`]] : [];
+  paint([...banner, ...(T.phase === 'bidding' ? vBidding() : T.phase === 'reveal' ? vReveal() : vFinal()), ['tools', vTools()]]);
   // Fyrværkeri én gang, når slutstillingen vises (og igen, hvis værten går tilbage og frem).
   if (T.phase !== 'final') ui.fw = null;
   else if (bidsReady && ui.fw !== sess.code){ui.fw = sess.code; party()}
@@ -474,6 +498,7 @@ async function act(a, b){
     if (a === 'next'){openOther.clear(); await F.updateDoc(tRef(), T.cur < W() - 1 ? {cur: T.cur + 1} : {phase: 'final'}); return scrollTo(0, 0)}
     if (a === 'prev'){openOther.clear(); return F.updateDoc(tRef(), {cur: T.cur - 1})}
     if (a === 'back') return F.updateDoc(tRef(), {phase: 'reveal', cur: W() - 1});
+    if (a === 'retry'){if (sess?.code){ui.conn = T ? ui.conn : 'wait'; listen(sess.code); render()} return}
     if (a === 'leaveAsk'){ui.leaveConfirm = true; return render()}
     if (a === 'leaveNo'){ui.leaveConfirm = false; return render()}
     if (a === 'leave'){store('bs-session', null); sess = null; ui.delConfirm = false; ui.leaveConfirm = false; return home()}
@@ -618,5 +643,14 @@ app.addEventListener('keydown', e => {
   }
   if (e.key === 'Enter'){e.preventDefault(); comboPick(t, i >= 0 ? items[i].dataset.opt : canon(t, t.value) || t.value.trim())}
 });
+
+// Når telefonen vågner (skærmen låses op, man skifter tilbage til browseren) eller får net igen,
+// forbindes der på ny, så man ser den aktuelle status, fx at vinene er afsløret.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden){hiddenAt = Date.now(); return}
+  if (sess?.code && db && Date.now() - hiddenAt > 3000) listen(sess.code);
+});
+addEventListener('online', () => {if (sess?.code && db) listen(sess.code)});
 
 init().catch(e => {app.innerHTML = `<section class="card"><h2>Siden kunne ikke starte</h2><p class="lead">${esc(e.message)}</p></section>`});

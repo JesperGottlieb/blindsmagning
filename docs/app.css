@@ -98,3 +98,5 @@ button.big{min-height:56px;padding:12px 22px;font-size:18px}
 .combol li[data-opt]:hover,.combol li.act{background:light-dark(#f7e8ec,#3a1a24)}
 .combol li.on{font-weight:700}
 .combol li.own{font-style:italic;border-top:1px solid var(--line)}
+.connbar{background:#fff3cd;color:#5c4400;border:1px solid #e6c76a;border-radius:12px;padding:10px 14px;margin:0 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:600}
+.connbar button{min-height:36px;padding:4px 12px}
