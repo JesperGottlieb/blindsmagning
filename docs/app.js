@@ -1,5 +1,5 @@
 import CONFIG from './config.js';
-import {CATS, esc, norm, RED, WHITE, TYPES, SWEET, field, autoLevel, lvlPts} from './data.js';
+import {CATS, esc, norm, RED, WHITE, TYPES, SWEET, field, listFor, autoLevel, lvlPts} from './data.js';
 import {celebrate} from './fireworks.js';
 import {pour} from './pour.js';
 
@@ -519,7 +519,7 @@ app.addEventListener('keydown', e => {
 app.addEventListener('input', e => {
   const t = e.target;
   if ('sn' in t.dataset){setup.names[+t.dataset.sn] = t.value; return}
-  if (t.tagName !== 'INPUT') return;
+  if (t.tagName !== 'INPUT' || t.dataset.combo) return;    // søgefelter gemmes først ved valg eller når man forlader feltet
   const f = fieldIds(t); if (!f) return;
   setField(f.p, f.w, f.k, t.value).then(nextLabel).catch(fail);
 });
@@ -551,28 +551,53 @@ app.addEventListener('change', e => {
   setField(f.p, f.w, f.k, v).then(nextLabel).catch(fail);
 });
 
-// ---------- Druefelt: søg kombineret med drop-down ----------
-// Trykker man i feltet, vises hele listen (røde og hvide). Skriver man, filtreres listen, også på synonymer.
-// Et tryk på en drue vælger den og lukker listen. Det, man selv skriver, gælder også som svar.
+// ---------- Søgefelter kombineret med drop-down (land, region, druer, årgang, type) ----------
+// Trykker man i feltet, vises hele listen. Skriver man, filtreres den, også på synonymer.
+// Et tryk på et svar vælger det og lukker listen. Skriver man et navn, der findes, rettes det til listens
+// stavemåde, når man forlader feltet; ellers gælder det, man har skrevet, som eget svar.
+function comboItems(inp){
+  const f = fieldIds(inp); if (!f) return {f, groups: []};
+  if (f.k === 'drue' || f.k === 'drue2') return {f, groups: [['Røde', RED], ['Hvide', WHITE]]};
+  return {f, groups: [['', listFor(f.k, target(f.p, f.w).land || '') || []]]};
+}
+const canon = (inp, v) => {
+  const n = norm(v); if (!n) return null;
+  for (const [, l] of comboItems(inp).groups) for (const o of l) if (norm(o) === n || o.split('/').some(x => norm(x) === n)) return o;
+  return null;
+};
 function comboOpen(inp){
   const ul = $(inp.id + '-l'); if (!ul) return;
-  const q = norm(inp.value), hit = o => !q || o.split('/').some(x => norm(x).includes(q)) || norm(o).includes(q);
-  const grp = (t, l) => {const m = l.filter(hit); return m.length ? `<li class="cg" role="presentation">${t}</li>` + m.map(o => `<li role="option" data-opt="${esc(o)}" class="${o === inp.value ? 'on' : ''}">${esc(o)}</li>`).join('') : ''};
-  let html = grp('Røde', RED) + grp('Hvide', WHITE);
-  const exact = [...RED, ...WHITE].includes(inp.value);
-  if (inp.value.trim() && !exact) html += `<li role="option" data-opt="${esc(inp.value.trim())}" class="own">Brug “${esc(inp.value.trim())}”</li>`;
-  if (!html) html = '<li class="cg">Ingen druer passer</li>';
+  const {groups} = comboItems(inp), q = norm(inp.value);
+  const hit = o => !q || norm(o).includes(q) || o.split('/').some(x => norm(x).includes(q));
+  let html = groups.map(([t, l]) => {const m = l.filter(hit); return m.length ? (t ? `<li class="cg" role="presentation">${t}</li>` : '') + m.map(o => `<li role="option" data-opt="${esc(o)}" class="${o === inp.value ? 'on' : ''}">${esc(o)}</li>`).join('') : ''}).join('');
+  const own = inp.value.trim();
+  if (own && !groups.some(([, l]) => l.includes(own))) html += `<li role="option" data-opt="${esc(own)}" class="own">Brug “${esc(own)}”</li>`;
+  if (!html) html = '<li class="cg">Ingen svar passer</li>';
   ul.innerHTML = html; ul.hidden = false; inp.setAttribute('aria-expanded', 'true');
-  ul.querySelectorAll('[data-opt]').forEach(li => li.classList.remove('act'));
 }
 function comboClose(inp){const ul = $(inp.id + '-l'); if (ul){ul.hidden = true; ul.innerHTML = ''} inp.setAttribute('aria-expanded', 'false')}
-function comboPick(inp, v){
-  inp.value = v; comboClose(inp); inp.blur();
-  const f = fieldIds(inp); if (f) setField(f.p, f.w, f.k, v).then(nextLabel).catch(fail);
+function comboSave(inp, v){
+  const f = fieldIds(inp); if (!f) return;
+  inp.value = v; inp.dataset.last = v;
+  const before = target(f.p, f.w).land;
+  setField(f.p, f.w, f.k, v).then(nextLabel).catch(fail);
+  // Skifter landet, får region og type på samme skærm (værtens facit) nye lister
+  if (f.k === 'land' && before !== v){const o = {...target(f.p, f.w), land: v, region: ''}; redrawField(f.p, f.w, 'region', o); redrawField(f.p, f.w, 'type', o)}
 }
+function comboPick(inp, v){comboClose(inp); comboSave(inp, v); inp.blur()}
 app.addEventListener('focusin', e => {if (e.target.dataset?.combo){comboOpen(e.target); e.target.select?.()}});
-app.addEventListener('focusout', e => {if (e.target.dataset?.combo) setTimeout(() => {if (document.activeElement !== e.target) comboClose(e.target)}, 150)});
-app.addEventListener('input', e => {if (e.target.dataset?.combo) comboOpen(e.target)});
+app.addEventListener('focusout', e => {
+  const t = e.target; if (!t.dataset?.combo) return;
+  const f = fieldIds(t), v = t.value.trim(), saved = f ? target(f.p, f.w)[f.k] || '' : '';
+  const c = canon(t, v) || v;
+  if (c !== saved && c !== t.dataset.last) comboSave(t, c); else if (t.value !== c) t.value = c;
+  setTimeout(() => {if (document.activeElement !== t) comboClose(t)}, 150);
+});
+app.addEventListener('input', e => {
+  const t = e.target; if (!t.dataset?.combo) return;
+  comboOpen(t);
+  const b = $('qNext'); if (b && !ui.step?.back) b.textContent = t.value.trim() ? 'Næste →' : 'Spring over →';
+});
 app.addEventListener('pointerdown', e => {
   const li = e.target.closest?.('.combol [data-opt]'); if (!li) return;
   e.preventDefault();
@@ -583,7 +608,7 @@ app.addEventListener('keydown', e => {
   const t = e.target; if (!t.dataset?.combo) return;
   const ul = $(t.id + '-l'), items = ul ? [...ul.querySelectorAll('[data-opt]')] : [];
   if (e.key === 'Escape'){comboClose(t); return}
-  if (ul?.hidden && (e.key === 'ArrowDown')){comboOpen(t); return}
+  if (ul?.hidden && e.key === 'ArrowDown'){comboOpen(t); return}
   if (!items.length) return;
   let i = items.findIndex(li => li.classList.contains('act'));
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
@@ -591,7 +616,7 @@ app.addEventListener('keydown', e => {
     i = e.key === 'ArrowDown' ? Math.min(items.length - 1, i + 1) : Math.max(0, i - 1);
     items[i].classList.add('act'); items[i].scrollIntoView({block: 'nearest'});
   }
-  if (e.key === 'Enter' && i >= 0){e.preventDefault(); comboPick(t, items[i].dataset.opt)}
+  if (e.key === 'Enter'){e.preventDefault(); comboPick(t, i >= 0 ? items[i].dataset.opt : canon(t, t.value) || t.value.trim())}
 });
 
 init().catch(e => {app.innerHTML = `<section class="card"><h2>Siden kunne ikke starte</h2><p class="lead">${esc(e.message)}</p></section>`});
